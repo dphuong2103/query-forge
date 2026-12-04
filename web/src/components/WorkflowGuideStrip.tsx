@@ -15,14 +15,14 @@ const STAGES: Array<{
     key: "topics",
     num: "1",
     title: "Chọn chủ đề",
-    hint: "Duyệt câu hỏi & gắn link tài liệu gốc",
+    hint: "Chọn câu hỏi hay & nhấn Duyệt",
     href: "/admin/topics",
   },
   {
     key: "research",
     num: "2",
-    title: "Nghiên cứu nguồn",
-    hint: "AI đọc tài liệu gốc & rút ra ý chính",
+    title: "AI tự nghiên cứu",
+    hint: "AI tự tìm tài liệu chính thức & rút ý chính",
     href: "/admin/research",
   },
   {

@@ -431,3 +431,46 @@ Gộp tất cả các cơ chế include vào chung một bản ghi TXT duy nhấ
 		t.Fatalf("expected article to remain in reviewing until human 4-item checklist is completed, got %s", artRow.Status)
 	}
 }
+
+func TestResearchValidatorAllowsOfficialWebSourcesAndBlocksForums(t *testing.T) {
+	jobID := uuid.New()
+	topicID := uuid.New()
+
+	// Official web-discovered sources pass even if not in pre-fetched list
+	goodJSON := fmt.Sprintf(`{
+		"job_id": "%s",
+		"topic_id": "%s",
+		"summary": "RFC 7208 giới hạn gói UDP DNS ở 512 byte và chuỗi TXT đơn tối đa 255 ký tự.",
+		"sources": [
+			{"url": "https://datatracker.ietf.org/doc/html/rfc7208", "title": "RFC 7208 SPF", "excerpt": "SPF DNS limits"},
+			{"url": "https://support.google.com/a/answer/10684623", "title": "Google SPF limits", "excerpt": "255 char TXT limit"}
+		],
+		"claims": [
+			{"claim": "Bản ghi SPF cần dưới 10 DNS lookup theo RFC 7208.", "source_url": "https://datatracker.ietf.org/doc/html/rfc7208"},
+			{"claim": "Mỗi chuỗi TXT có giới hạn 255 ký tự.", "source_url": "https://support.google.com/a/answer/10684623"}
+		],
+		"conflicts": []
+	}`, jobID.String(), topicID.String())
+
+	parsed, err := handoff.ParseAndValidateResearch(jobID, topicID, nil, goodJSON)
+	if err != nil {
+		t.Fatalf("expected official web-discovered sources to pass, got: %v", err)
+	}
+	if len(parsed.Sources) != 2 || len(parsed.Claims) != 2 {
+		t.Fatalf("unexpected counts: sources=%d claims=%d", len(parsed.Sources), len(parsed.Claims))
+	}
+
+	// Forum/social URLs must be rejected
+	badJSON := fmt.Sprintf(`{
+		"job_id": "%s",
+		"topic_id": "%s",
+		"summary": "Nguồn từ Reddit",
+		"sources": [{"url": "https://www.reddit.com/r/sysadmin/comments/123", "title": "Reddit post", "excerpt": "..."}],
+		"claims": [{"claim": "Nên làm vậy", "source_url": "https://www.reddit.com/r/sysadmin/comments/123"}],
+		"conflicts": []
+	}`, jobID.String(), topicID.String())
+
+	if _, err := handoff.ParseAndValidateResearch(jobID, topicID, nil, badJSON); err == nil {
+		t.Fatal("expected reddit.com source to be rejected")
+	}
+}

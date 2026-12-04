@@ -652,7 +652,7 @@ func prepareCLIPrompt(raw string) string {
 	}
 	cleaned := strings.TrimSpace(strings.Join(filtered, "\n"))
 	if strings.HasPrefix(cleaned, "# QueryForge Prompt Pack") {
-		return "CHẾ ĐỘ THỰC THI TRỰC TIẾP: Không đọc/tạo/sửa bất kỳ tệp nào, không chạy lệnh shell. Chỉ in ra duy nhất kết quả cuối cùng đúng theo định dạng yêu cầu bên dưới.\n\n" + cleaned
+		return "CHẾ ĐỘ THỰC THI TRỰC TIẾP: Không đọc/tạo/sửa tệp cục bộ hay chạy lệnh shell. Được phép dùng công cụ tìm kiếm web (web search) để tra cứu tài liệu chính thức khi bước yêu cầu nghiên cứu. Chỉ in ra duy nhất kết quả cuối cùng đúng theo định dạng yêu cầu bên dưới.\n\n" + cleaned
 	}
 	return cleaned
 }

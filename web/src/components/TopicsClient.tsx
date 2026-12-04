@@ -257,13 +257,14 @@ export default function TopicsClient({
           <strong className="text-light-admin-on-surface">
             Cách dùng nhanh:
           </strong>{" "}
-          Chọn 1 câu hỏi đáng viết → (tùy chọn) sửa tiêu đề tiếng Việt và nhấn{" "}
-          <strong className="text-light-admin-on-surface">Lưu &amp; chấm lại</strong>{" "}
-          để xem điểm SEO → nhấn{" "}
+          Chọn 1 câu hỏi đáng viết → nhấn{" "}
           <strong className="text-light-admin-on-surface">Duyệt chủ đề</strong> →
-          dán 1–3 link tài liệu chính thức (hoặc để hệ thống tự tải) rồi nhấn{" "}
-          <strong className="text-light-admin-on-surface">Bắt đầu Nghiên cứu</strong>{" "}
-          và chạy AI ngay tại đây.
+          nhấn{" "}
+          <strong className="text-light-admin-on-surface">
+            AI tự tìm tài liệu &amp; Nghiên cứu
+          </strong>{" "}
+          và chạy Codex/Claude/Gemini ngay tại đây (AI tự tìm web &amp; đọc tài
+          liệu chính thức, bạn không cần tự tìm link).
         </div>
 
         {notice && (
@@ -627,21 +628,6 @@ export default function TopicsClient({
 
                   {selected.status === "approved" && (
                     <div className="flex flex-col gap-2 border-t border-light-admin-border pt-3">
-                      <label className="flex flex-col gap-1 text-xs">
-                        <span className="font-semibold">
-                          Link tài liệu chính thức để AI đọc (tùy chọn, mỗi dòng 1 URL)
-                        </span>
-                        <textarea
-                          rows={2}
-                          value={researchSourceURLs}
-                          onChange={(e) => setResearchSourceURLs(e.target.value)}
-                          placeholder={"https://support.google.com/a/answer/33786\nhttps://developers.cloudflare.com/..."}
-                          className="rounded border border-light-admin-border px-2.5 py-1.5 font-code text-[11px]"
-                        />
-                        <span className="text-[11px] text-light-admin-on-surface-variant">
-                          Nên dán 1–3 link docs chính hãng đúng chủ đề này để AI viết chính xác và sâu hơn (nếu để trống, hệ thống tự tải docs mặc định của cụm).
-                        </span>
-                      </label>
                       <button
                         type="button"
                         disabled={startingResearch}
@@ -671,7 +657,7 @@ export default function TopicsClient({
                             if (d.mode === "handoff" && d.handoff_job) {
                               setResearchJobId(d.handoff_job.id);
                               setNotice(
-                                "Đã tải tài liệu chính thức & tạo gói Nghiên cứu. Nhấn «Chạy ngay bằng AI CLI» bên dưới để AI đọc và tóm tắt."
+                                "Đã tạo gói Nghiên cứu (kèm Research Skill tự tìm tài liệu chính thức). Nhấn «Chạy ngay bằng AI CLI» bên dưới."
                               );
                               return;
                             }
@@ -683,14 +669,27 @@ export default function TopicsClient({
                         className="w-full py-2 rounded border border-primary bg-primary-container text-on-primary-container text-xs font-semibold disabled:opacity-50"
                       >
                         {startingResearch
-                          ? "Đang tải tài liệu chính thức..."
-                          : "Bước tiếp: Bắt đầu Nghiên cứu nguồn"}
+                          ? "Đang chuẩn bị gói Nghiên cứu..."
+                          : "Bước tiếp: AI tự tìm tài liệu & Nghiên cứu"}
                       </button>
+
+                      <details className="text-xs">
+                        <summary className="cursor-pointer text-[11px] text-light-admin-on-surface-variant hover:text-light-admin-on-surface">
+                          Tùy chọn nâng cao: gợi ý link tài liệu cụ thể (không bắt buộc)
+                        </summary>
+                        <textarea
+                          rows={2}
+                          value={researchSourceURLs}
+                          onChange={(e) => setResearchSourceURLs(e.target.value)}
+                          placeholder={"Mỗi dòng 1 URL nếu bạn muốn chỉ định thêm tài liệu riêng..."}
+                          className="mt-1.5 w-full rounded border border-light-admin-border px-2.5 py-1.5 font-code text-[11px]"
+                        />
+                      </details>
 
                       {researchJobId && (
                         <InlineCLIRunner
                           handoffJobId={researchJobId}
-                          title="Chạy AI đọc tài liệu & lập báo cáo nghiên cứu"
+                          title="Chạy AI tự tìm kiếm web & lập báo cáo nghiên cứu"
                           nextStepHref="/admin/research"
                           nextStepLabel="Mở Báo cáo nghiên cứu"
                         />

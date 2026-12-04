@@ -146,11 +146,35 @@ func ParseAndValidateScoringClassifiers(jobID uuid.UUID, expectedTopicIDs map[uu
 // --- 3. Research ---
 
 type ResearchPayload struct {
-	JobID     string             `json:"job_id"`
-	TopicID   string             `json:"topic_id"`
-	Summary   string             `json:"summary"`
-	Claims    []ai.ResearchClaim `json:"claims"`
-	Conflicts []string           `json:"conflicts"`
+	JobID     string              `json:"job_id"`
+	TopicID   string              `json:"topic_id"`
+	Summary   string              `json:"summary"`
+	Sources   []ai.ResearchSource `json:"sources"`
+	Claims    []ai.ResearchClaim  `json:"claims"`
+	Conflicts []string            `json:"conflicts"`
+}
+
+var disallowedResearchHosts = []string{
+	"reddit.com",
+	"quora.com",
+	"facebook.com",
+	"tiktok.com",
+	"twitter.com",
+	"x.com",
+	"medium.com",
+	"pinterest.com",
+	"youtube.com",
+	"youtu.be",
+}
+
+func isDisallowedResearchHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	for _, bad := range disallowedResearchHosts {
+		if h == bad || strings.HasSuffix(h, "."+bad) {
+			return true
+		}
+	}
+	return false
 }
 
 func ParseAndValidateResearch(jobID, expectedTopicID uuid.UUID, allowedURLs []string, raw string) (ResearchPayload, error) {
@@ -171,14 +195,40 @@ func ParseAndValidateResearch(jobID, expectedTopicID uuid.UUID, allowedURLs []st
 	if len(p.Claims) == 0 {
 		errs = append(errs, "claims phải có ít nhất 1 luận điểm kèm source_url")
 	}
+
+	// Build allowed set from pre-fetched URLs + AI-discovered official sources.
 	allowedSet := makeAllowedURLSet(allowedURLs)
+	for i, src := range p.Sources {
+		parsedURL, uErr := ai.ValidateExternalURL(src.URL, false)
+		if uErr != nil {
+			errs = append(errs, fmt.Sprintf("sources[%d].url (%q) không hợp lệ: %v", i, src.URL, uErr))
+			continue
+		}
+		if isDisallowedResearchHost(parsedURL.Hostname()) {
+			errs = append(errs, fmt.Sprintf("sources[%d].url (%q) là nguồn diễn đàn/MXH, cần dùng tài liệu chính thức", i, src.URL))
+			continue
+		}
+		if norm := normalizeURL(src.URL); norm != "" {
+			allowedSet[norm] = true
+		}
+	}
+
 	for i, c := range p.Claims {
 		if strings.TrimSpace(c.Claim) == "" {
 			errs = append(errs, fmt.Sprintf("claims[%d].claim không được để trống", i))
 		}
+		parsedURL, uErr := ai.ValidateExternalURL(c.SourceURL, false)
+		if uErr != nil {
+			errs = append(errs, fmt.Sprintf("claims[%d].source_url (%q) không phải URL công khai hợp lệ", i, c.SourceURL))
+			continue
+		}
+		if isDisallowedResearchHost(parsedURL.Hostname()) {
+			errs = append(errs, fmt.Sprintf("claims[%d].source_url (%q) là nguồn diễn đàn/MXH, không phải tài liệu chính thức", i, c.SourceURL))
+			continue
+		}
 		norm := normalizeURL(c.SourceURL)
-		if norm == "" || !allowedSet[norm] {
-			errs = append(errs, fmt.Sprintf("claims[%d].source_url (%q) không nằm trong danh sách nguồn chính thức của job", i, c.SourceURL))
+		if norm == "" || (len(allowedSet) > 0 && !allowedSet[norm]) {
+			errs = append(errs, fmt.Sprintf("claims[%d].source_url (%q) chưa được liệt kê trong danh sách sources của báo cáo", i, c.SourceURL))
 		}
 	}
 	if len(errs) > 0 {

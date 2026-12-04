@@ -165,14 +165,14 @@ export default function ResearchClient({
                   <div className="rounded border border-amber-500/40 bg-amber-container px-3 py-2 text-xs text-on-amber-container flex flex-wrap items-center justify-between gap-2">
                     <span>
                       <strong>Lưu ý:</strong> Báo cáo này mới chỉ có{" "}
-                      {selected.claims_json?.length || 0} luận điểm. Nếu tài liệu gốc chưa đủ chi tiết cho chủ đề này, hãy quay lại{" "}
-                      <strong>Chủ đề &amp; SEO</strong> dán 1–3 link tài liệu chính thức đúng chủ đề rồi chạy Nghiên cứu lại trước khi viết bài.
+                      {selected.claims_json?.length || 0} luận điểm (có thể được tạo trước khi bật AI tự tìm kiếm web). Hãy quay lại{" "}
+                      <strong>Chủ đề &amp; SEO</strong> nhấn chạy lại Nghiên cứu để AI tự tìm đủ 2–5 tài liệu chính thức trước khi viết bài.
                     </span>
                     <Link
                       href="/admin/topics"
                       className="font-semibold underline shrink-0"
                     >
-                      Bổ sung link nguồn →
+                      Chạy lại Nghiên cứu →
                     </Link>
                   </div>
                 )}

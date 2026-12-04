@@ -546,17 +546,80 @@ func (s *Service) ImportResult(ctx context.Context, jobID uuid.UUID, pastedOutpu
 		if vErr != nil {
 			return recordValidationErr(vErr)
 		}
+		nowStr := time.Now().UTC().Format("02/01/2006")
 		var ctxObj struct {
 			Sources []ai.ResearchSource `json:"sources"`
 		}
 		_ = json.Unmarshal(job.ContextJson, &ctxObj)
-		if len(ctxObj.Sources) == 0 {
-			nowStr := time.Now().UTC().Format("02/01/2006")
-			for _, u := range job.AllowedSourceUrls {
-				ctxObj.Sources = append(ctxObj.Sources, ai.ResearchSource{URL: u, Title: u, AccessedAt: nowStr})
+
+		// Merge AI-discovered official sources + pre-fetched reference sources (keeping only cited/discovered URLs).
+		byNorm := map[string]ai.ResearchSource{}
+		for _, src := range ctxObj.Sources {
+			if norm := normalizeURL(src.URL); norm != "" {
+				byNorm[norm] = src
 			}
 		}
-		sourcesBytes, _ := json.Marshal(ctxObj.Sources)
+
+		mergedSources := make([]ai.ResearchSource, 0, len(parsed.Sources)+len(parsed.Claims))
+		seenNorm := map[string]bool{}
+		addVerifiedSource := func(rawURL, title, excerpt string) {
+			norm := normalizeURL(rawURL)
+			if norm == "" || seenNorm[norm] {
+				return
+			}
+			seenNorm[norm] = true
+
+			if pre, ok := byNorm[norm]; ok {
+				if strings.TrimSpace(title) != "" {
+					pre.Title = strings.TrimSpace(title)
+				}
+				if strings.TrimSpace(excerpt) != "" {
+					pre.Excerpt = truncateRunes(strings.TrimSpace(excerpt), 280)
+				}
+				if pre.AccessedAt == "" {
+					pre.AccessedAt = nowStr
+				}
+				mergedSources = append(mergedSources, pre)
+				return
+			}
+
+			// New URL discovered by AI live web search: verify/enrich safely via SafeFetcher.
+			src := ai.ResearchSource{
+				URL:        strings.TrimSpace(rawURL),
+				Title:      strings.TrimSpace(title),
+				AccessedAt: nowStr,
+				Excerpt:    truncateRunes(strings.TrimSpace(excerpt), 280),
+			}
+			if s.fetcher != nil {
+				fetchCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+				fetched, fErr := s.fetcher.Fetch(fetchCtx, src.URL)
+				cancel()
+				if fErr == nil && fetched.StatusCode >= 200 && fetched.StatusCode < 400 {
+					if src.Title == "" {
+						src.Title = fetched.Title
+					}
+					if src.Excerpt == "" {
+						src.Excerpt = truncateRunes(fetched.ExtractedText, 280)
+					}
+				}
+			}
+			if src.Title == "" {
+				src.Title = src.URL
+			}
+			mergedSources = append(mergedSources, src)
+		}
+
+		for _, src := range parsed.Sources {
+			addVerifiedSource(src.URL, src.Title, src.Excerpt)
+		}
+		for _, c := range parsed.Claims {
+			addVerifiedSource(c.SourceURL, "", "")
+		}
+		if len(mergedSources) == 0 {
+			mergedSources = ctxObj.Sources
+		}
+
+		sourcesBytes, _ := json.Marshal(mergedSources)
 		claimsBytes, _ := json.Marshal(parsed.Claims)
 		conflictsBytes, _ := json.Marshal(parsed.Conflicts)
 		rep, err := s.queries.UpsertResearchReport(ctx, sqlc.UpsertResearchReportParams{
@@ -575,6 +638,8 @@ func (s *Service) ImportResult(ctx context.Context, jobID uuid.UUID, pastedOutpu
 			return ImportResult{}, err
 		}
 		summary["research_report_id"] = rep.ID.String()
+		summary["verified_sources"] = len(mergedSources)
+		summary["claims_count"] = len(parsed.Claims)
 
 	case StepDraft:
 		topicID := items[0].EntityID
