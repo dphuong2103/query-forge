@@ -28,6 +28,7 @@ export interface CLIProviderView {
   authenticated: boolean;
   auth_source?: string;
   supports_pty_auth: boolean;
+  available_models?: string[];
 }
 
 export interface CLISettingsView {
@@ -112,6 +113,12 @@ export default function CLIRunnerClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [modelDrafts, setModelDrafts] = useState<Record<string, string>>(() =>
+    Object.fromEntries(initialProviders.map((p) => [p.id, p.default_model || ""]))
+  );
+  const [customModelMode, setCustomModelMode] = useState<
+    Record<string, boolean>
+  >({});
 
   // Active interactive PTY login session
   const [authSession, setAuthSession] = useState<AuthSessionView | null>(null);
@@ -147,7 +154,15 @@ export default function CLIRunnerClient({
         settings?: CLISettingsView;
         installed_skills?: InstalledSkillView[];
       };
-      setProviders(data.providers || []);
+      const nextProviders = data.providers || [];
+      setProviders(nextProviders);
+      setModelDrafts((prev) => {
+        const next = { ...prev };
+        for (const p of nextProviders) {
+          next[p.id] = p.default_model || "";
+        }
+        return next;
+      });
       if (data.settings) {
         setAutoRunCLI(data.settings.auto_run_cli);
         setDefaultCLI(data.settings.default_cli_provider || "");
@@ -186,6 +201,43 @@ export default function CLIRunnerClient({
     }
   }
 
+  async function saveProviderModel(p: CLIProviderView, nextModel: string) {
+    setError(null);
+    setNotice(null);
+    setBusyId(p.id);
+    try {
+      const upRes = await fetch("/api/admin/cli/providers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: p.id,
+          display_name: p.display_name,
+          binary_name: p.binary_name,
+          enabled: p.enabled,
+          default_model: nextModel.trim(),
+          exec_args: p.exec_args,
+          login_args: p.login_args,
+          stdin_prompt: p.stdin_prompt,
+          output_mode: p.output_mode,
+          output_json_field: p.output_json_field,
+          notes: p.notes,
+        }),
+      });
+      const d = (await upRes.json().catch(() => ({}))) as { error?: string };
+      if (!upRes.ok) {
+        setError(d.error || "Lưu model thất bại");
+        return false;
+      }
+      await refreshProviders();
+      setNotice(
+        `Đã đặt model cho ${p.display_name}: ${nextModel.trim() || "Mặc định của CLI"}.`
+      );
+      return true;
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function saveAutoRunSettings(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -205,11 +257,28 @@ export default function CLIRunnerClient({
         setError(d.error || "Không thể lưu thiết lập tự động chạy CLI");
         return;
       }
-      setNotice(
-        autoRunCLI
-          ? "Đã BẬT tự động chạy AI CLI mặc định cho Nghiên cứu, Viết bài và QA (không cần bước Handoff thủ công)."
-          : "Đã TẮT tự động chạy AI CLI — bạn sẽ nhấn chạy thủ công cho từng job."
-      );
+      // If a specific provider is selected and its model draft changed, persist it too.
+      const activeProv = providers.find((p) => p.id === defaultCLI);
+      if (
+        activeProv &&
+        (modelDrafts[activeProv.id] ?? activeProv.default_model ?? "").trim() !==
+          (activeProv.default_model || "")
+      ) {
+        await saveProviderModel(
+          activeProv,
+          modelDrafts[activeProv.id] ?? activeProv.default_model ?? ""
+        );
+      } else {
+        setNotice(
+          autoRunCLI
+            ? `Đã lưu thiết lập! AI mặc định: ${
+                activeProv
+                  ? `${activeProv.display_name}${activeProv.default_model ? ` (${activeProv.default_model})` : ""}`
+                  : "Tự chọn CLI đã đăng nhập đầu tiên"
+              }.`
+            : "Đã TẮT tự động chạy AI CLI — bạn sẽ nhấn chạy thủ công cho từng job."
+        );
+      }
     } finally {
       setSavingSettings(false);
     }
@@ -521,18 +590,79 @@ export default function CLIRunnerClient({
               <select
                 value={defaultCLI}
                 onChange={(e) => setDefaultCLI(e.target.value)}
-                className="rounded border border-light-admin-border bg-light-admin-surface px-2.5 py-1.5 text-xs"
+                className="rounded border border-light-admin-border bg-light-admin-surface px-2.5 py-1.5 text-xs font-medium"
+                aria-label="Chọn AI CLI đã đăng nhập mặc định"
               >
                 <option value="">
                   Tự chọn CLI đã đăng nhập đầu tiên (Mặc định)
                 </option>
-                {providers.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.display_name}
-                    {p.authenticated ? " ✓" : " (chưa đăng nhập)"}
-                  </option>
-                ))}
+                <optgroup label="Đã đăng nhập (Sẵn sàng)">
+                  {providers
+                    .filter((p) => p.authenticated && p.installed)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.display_name}
+                        {p.default_model
+                          ? ` — ${p.default_model}`
+                          : " — mặc định CLI"}{" "}
+                        ✓
+                      </option>
+                    ))}
+                </optgroup>
+                <optgroup label="Chưa đăng nhập / Chưa cài">
+                  {providers
+                    .filter((p) => !p.authenticated || !p.installed)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.display_name} (
+                        {!p.installed ? "chưa cài" : "chưa đăng nhập"})
+                      </option>
+                    ))}
+                </optgroup>
               </select>
+
+              {(() => {
+                const activeProv = providers.find((p) => p.id === defaultCLI);
+                if (!activeProv) return null;
+                const avail = activeProv.available_models || [];
+                const curVal =
+                  modelDrafts[activeProv.id] ?? activeProv.default_model ?? "";
+                return (
+                  <select
+                    value={
+                      curVal === "" || avail.includes(curVal)
+                        ? curVal
+                        : "__custom__"
+                    }
+                    onChange={(e) => {
+                      if (e.target.value === "__custom__") {
+                        setCustomModelMode((prev) => ({
+                          ...prev,
+                          [activeProv.id]: true,
+                        }));
+                        return;
+                      }
+                      setModelDrafts((prev) => ({
+                        ...prev,
+                        [activeProv.id]: e.target.value,
+                      }));
+                    }}
+                    className="rounded border border-light-admin-border bg-light-admin-surface px-2.5 py-1.5 font-code text-xs"
+                    aria-label="Model của CLI mặc định"
+                  >
+                    <option value="">Model: Mặc định của CLI</option>
+                    {avail.map((m) => (
+                      <option key={m} value={m}>
+                        Model: {m}
+                      </option>
+                    ))}
+                    {curVal !== "" && !avail.includes(curVal) && (
+                      <option value="__custom__">Model: {curVal}</option>
+                    )}
+                  </select>
+                );
+              })()}
+
               <button
                 type="submit"
                 disabled={savingSettings}
@@ -899,11 +1029,17 @@ export default function CLIRunnerClient({
                     Model mặc định (để trống = mặc định của CLI)
                   </span>
                   <input
+                    list="provider-models-datalist"
                     value={defaultModelDraft}
                     onChange={(e) => setDefaultModelDraft(e.target.value)}
-                    placeholder="VD: gpt-5 / claude-sonnet-4-5 / gemini-2.5-pro"
+                    placeholder="VD: gpt-6.2-sol / claude-sonnet-4-6 / gemini-2.5-pro"
                     className="rounded border border-light-admin-border px-2.5 py-1.5 font-code"
                   />
+                  <datalist id="provider-models-datalist">
+                    {(credProvider.available_models || []).map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
                 </label>
                 <label className="flex flex-col gap-1">
                   <span className="font-medium">Biến môi trường Token/Key</span>
@@ -1147,6 +1283,89 @@ export default function CLIRunnerClient({
                     </code>
                   </div>
                 )}
+
+                {/* Inline per-provider model picker */}
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs">
+                  <span className="text-[11px] font-medium text-light-admin-on-surface-variant">
+                    Model:
+                  </span>
+                  {(() => {
+                    const avail = p.available_models || [];
+                    const draftVal = modelDrafts[p.id] ?? p.default_model ?? "";
+                    const isCustom =
+                      Boolean(customModelMode[p.id]) ||
+                      (draftVal !== "" && !avail.includes(draftVal));
+                    const dirty = draftVal.trim() !== (p.default_model || "");
+                    return (
+                      <>
+                        {!isCustom && avail.length > 0 ? (
+                          <select
+                            value={draftVal}
+                            onChange={(e) => {
+                              if (e.target.value === "__custom__") {
+                                setCustomModelMode((prev) => ({
+                                  ...prev,
+                                  [p.id]: true,
+                                }));
+                                return;
+                              }
+                              setModelDrafts((prev) => ({
+                                ...prev,
+                                [p.id]: e.target.value,
+                              }));
+                            }}
+                            className="flex-1 min-w-[160px] rounded border border-light-admin-border bg-light-admin-surface px-2 py-1 font-code text-[11px]"
+                          >
+                            <option value="">Mặc định của CLI</option>
+                            {avail.map((m) => (
+                              <option key={m} value={m}>
+                                {m}
+                              </option>
+                            ))}
+                            <option value="__custom__">
+                              + Nhập tên model tùy chỉnh...
+                            </option>
+                          </select>
+                        ) : (
+                          <input
+                            value={draftVal}
+                            onChange={(e) =>
+                              setModelDrafts((prev) => ({
+                                ...prev,
+                                [p.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Nhập tên model (để trống = mặc định)"
+                            className="flex-1 min-w-[160px] rounded border border-light-admin-border bg-light-admin-surface px-2 py-1 font-code text-[11px]"
+                          />
+                        )}
+                        {isCustom && avail.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCustomModelMode((prev) => ({
+                                ...prev,
+                                [p.id]: false,
+                              }))
+                            }
+                            className="px-1.5 py-1 rounded border border-light-admin-border text-[10px]"
+                            title="Chọn từ danh sách gợi ý"
+                          >
+                            Danh sách
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busyId === p.id || !dirty}
+                          onClick={() => saveProviderModel(p, draftVal)}
+                          className="px-2.5 py-1 rounded border border-primary text-primary text-[11px] font-medium disabled:opacity-40"
+                        >
+                          Lưu model
+                        </button>
+                      </>
+                    );
+                  })()}
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-light-admin-border pt-3 text-xs">

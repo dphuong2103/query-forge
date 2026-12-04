@@ -41,12 +41,13 @@ type ProviderSpec struct {
 // ProviderStatusView is returned to the Admin UI (never exposes secret values).
 type ProviderStatusView struct {
 	ProviderSpec
-	Installed       bool   `json:"installed"`
-	BinaryPath      string `json:"binary_path,omitempty"`
-	Version         string `json:"version,omitempty"`
-	Authenticated   bool   `json:"authenticated"`
-	AuthSource      string `json:"auth_source,omitempty"` // oauth_file | saved_env | host_env | none
-	SupportsPTYAuth bool   `json:"supports_pty_auth"`
+	Installed       bool     `json:"installed"`
+	BinaryPath      string   `json:"binary_path,omitempty"`
+	Version         string   `json:"version,omitempty"`
+	Authenticated   bool     `json:"authenticated"`
+	AuthSource      string   `json:"auth_source,omitempty"` // oauth_file | saved_env | host_env | none
+	SupportsPTYAuth bool     `json:"supports_pty_auth"`
+	AvailableModels []string `json:"available_models,omitempty"`
 }
 
 var (
@@ -105,15 +106,15 @@ func BuiltinProviders() []ProviderSpec {
 			Enabled:         true,
 			DefaultModel:    "",
 			ModelFlag:       "-m",
-			ExecArgs:        []string{"-p", "", "--output-format", "json"},
-			LoginArgs:       []string{},
+			ExecArgs:        []string{"--skip-trust", "--approval-mode", "yolo", "-p", "", "-o", "json"},
+			LoginArgs:       []string{"--skip-trust"},
 			StdinPrompt:     true,
 			OutputMode:      "json_field",
 			OutputJSONField: "response",
 			AuthFileRelPath: ".gemini/oauth_creds.json",
-			TokenEnvKeys:    []string{"GEMINI_API_KEY"},
-			AuthHint:        "Dán GEMINI_API_KEY từ Google AI Studio, hoặc dán nội dung file ~/.gemini/oauth_creds.json đã đăng nhập trên Mac (lưu bảo mật 0600 trong volume server).",
-			Notes:           "Hỗ trợ Google OAuth credentials (oauth_creds.json) hoặc GEMINI_API_KEY.",
+			TokenEnvKeys:    []string{"GEMINI_API_KEY", "GOOGLE_API_KEY"},
+			AuthHint:        "Nhấn «Đăng nhập (Device / OAuth)» để mở link Google OAuth rồi dán mã xác nhận (không cần SSH), hoặc dán GEMINI_API_KEY từ Google AI Studio / file ~/.gemini/oauth_creds.json.",
+			Notes:           "Hỗ trợ Google OAuth (tự bật oauth-personal) hoặc GEMINI_API_KEY.",
 		},
 		{
 			ID:              "opencode",
@@ -442,7 +443,94 @@ func DetectProviderStatus(ctx context.Context, cliHome string, spec ProviderSpec
 	if !view.Authenticated {
 		view.AuthSource = "none"
 	}
+	view.AvailableModels = SuggestedModelsForProvider(ctx, view.BinaryPath, spec)
 	return view
+}
+
+// EnsureGeminiOAuthSettings writes ~/.gemini/settings.json with
+// security.auth.selectedType = "oauth-personal" (preserving any existing keys)
+// so Gemini CLI runs headless and PTY OAuth without interactive wizard errors.
+func EnsureGeminiOAuthSettings(absHome string) error {
+	geminiDir := filepath.Join(absHome, ".gemini")
+	if err := os.MkdirAll(geminiDir, 0o700); err != nil {
+		return err
+	}
+	settingsPath := filepath.Join(geminiDir, "settings.json")
+	cfg := map[string]any{}
+	if existing, err := os.ReadFile(settingsPath); err == nil && len(bytesTrimSpace(existing)) > 0 {
+		_ = json.Unmarshal(existing, &cfg)
+	}
+	sec, _ := cfg["security"].(map[string]any)
+	if sec == nil {
+		sec = map[string]any{}
+	}
+	authObj, _ := sec["auth"].(map[string]any)
+	if authObj == nil {
+		authObj = map[string]any{}
+	}
+	authObj["selectedType"] = "oauth-personal"
+	sec["auth"] = authObj
+	cfg["security"] = sec
+	out, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(settingsPath, append(out, '\n'), 0o600)
+}
+
+func bytesTrimSpace(b []byte) []byte {
+	return []byte(strings.TrimSpace(string(b)))
+}
+
+var (
+	geminiModelLineRe = regexp.MustCompile(`^([a-z0-9][a-z0-9._-]+)\s+\(`)
+)
+
+// SuggestedModelsForProvider returns known / CLI-discovered model choices for a provider.
+func SuggestedModelsForProvider(ctx context.Context, binaryPath string, spec ProviderSpec) []string {
+	var models []string
+	switch spec.ID {
+	case "gemini":
+		if binaryPath != "" {
+			mCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			out, err := exec.CommandContext(mCtx, binaryPath, "--list-models").CombinedOutput()
+			cancel()
+			if err == nil {
+				for _, line := range strings.Split(string(out), "\n") {
+					if m := geminiModelLineRe.FindStringSubmatch(strings.TrimSpace(line)); len(m) == 2 {
+						models = append(models, m[1])
+					}
+				}
+			}
+		}
+		if len(models) == 0 {
+			models = []string{"auto", "gemini-2.5-pro", "gemini-3.5-flash", "gemini-3.1-flash-lite"}
+		}
+	case "codex":
+		models = []string{"gpt-6.2-sol", "gpt-5.4", "gpt-5.3-codex", "gpt-5.2-codex", "gpt-5", "o3", "o4-mini"}
+	case "claude":
+		models = []string{"claude-opus-4-6", "claude-sonnet-4-6", "claude-sonnet-4-5", "claude-haiku-4-5"}
+	case "copilot":
+		models = []string{"claude-sonnet-4.5", "gpt-5", "gemini-2.5-pro"}
+	case "opencode":
+		models = []string{"openai/gpt-5", "anthropic/claude-sonnet-4-5", "google/gemini-2.5-pro"}
+	}
+
+	// Ensure saved custom default_model is always present in options.
+	dm := strings.TrimSpace(spec.DefaultModel)
+	if dm != "" {
+		found := false
+		for _, m := range models {
+			if m == dm {
+				found = true
+				break
+			}
+		}
+		if !found {
+			models = append([]string{dm}, models...)
+		}
+	}
+	return models
 }
 
 // ExtractOutput parses the CLI response according to the provider's OutputMode.
@@ -462,15 +550,33 @@ func ExtractOutput(spec ProviderSpec, stdoutText, outputFilePath string) (string
 		if raw == "" {
 			return "", errors.New("CLI không trả về dữ liệu trên stdout")
 		}
-		// Try whole stdout as JSON object first, then try last JSON line (for noisy stdout).
-		if extracted, ok := extractJSONStringField(raw, spec.OutputJSONField); ok {
+		// 1. Try whole stdout as JSON object first.
+		if extracted, errMsg, ok := extractJSONStringFieldOrError(raw, spec.OutputJSONField); ok {
+			if errMsg != "" {
+				return "", errors.New(errMsg)
+			}
 			return extracted, nil
 		}
+		// 2. Try extracting outermost multi-line JSON block (e.g. Gemini CLI prints
+		//    a banner line like "YOLO mode is enabled." before the multi-line JSON).
+		if firstBrace, lastBrace := strings.IndexByte(raw, '{'), strings.LastIndexByte(raw, '}'); firstBrace >= 0 && lastBrace > firstBrace {
+			candidate := raw[firstBrace : lastBrace+1]
+			if extracted, errMsg, ok := extractJSONStringFieldOrError(candidate, spec.OutputJSONField); ok {
+				if errMsg != "" {
+					return "", errors.New(errMsg)
+				}
+				return extracted, nil
+			}
+		}
+		// 3. Fallback: try last single-line JSON object.
 		lines := strings.Split(raw, "\n")
 		for i := len(lines) - 1; i >= 0; i-- {
 			line := strings.TrimSpace(lines[i])
 			if strings.HasPrefix(line, "{") {
-				if extracted, ok := extractJSONStringField(line, spec.OutputJSONField); ok {
+				if extracted, errMsg, ok := extractJSONStringFieldOrError(line, spec.OutputJSONField); ok {
+					if errMsg != "" {
+						return "", errors.New(errMsg)
+					}
 					return extracted, nil
 				}
 			}
@@ -485,25 +591,35 @@ func ExtractOutput(spec ProviderSpec, stdoutText, outputFilePath string) (string
 	}
 }
 
-func extractJSONStringField(raw, field string) (string, bool) {
+func extractJSONStringFieldOrError(raw, field string) (string, string, bool) {
 	var obj map[string]any
 	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
-		return "", false
+		return "", "", false
 	}
-	val, ok := obj[field]
-	if !ok || val == nil {
-		return "", false
-	}
-	switch v := val.(type) {
-	case string:
-		if strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v), true
-		}
-	default:
-		b, err := json.Marshal(v)
-		if err == nil && len(b) > 0 {
-			return string(b), true
+	if val, ok := obj[field]; ok && val != nil {
+		switch v := val.(type) {
+		case string:
+			if strings.TrimSpace(v) != "" {
+				return strings.TrimSpace(v), "", true
+			}
+		default:
+			b, err := json.Marshal(v)
+			if err == nil && len(b) > 0 {
+				return string(b), "", true
+			}
 		}
 	}
-	return "", false
+	if errVal, ok := obj["error"]; ok && errVal != nil {
+		switch ev := errVal.(type) {
+		case string:
+			if strings.TrimSpace(ev) != "" {
+				return "", "CLI báo lỗi: " + strings.TrimSpace(ev), true
+			}
+		case map[string]any:
+			if msg, ok := ev["message"].(string); ok && strings.TrimSpace(msg) != "" {
+				return "", "CLI báo lỗi: " + strings.TrimSpace(msg), true
+			}
+		}
+	}
+	return "", "", false
 }

@@ -197,6 +197,9 @@ func (s *Service) runCLISync(
 	if err != nil {
 		return "", err
 	}
+	if spec.ID == "gemini" && strings.TrimSpace(spec.SavedEnv["GEMINI_API_KEY"]) == "" && strings.TrimSpace(spec.SavedEnv["GOOGLE_API_KEY"]) == "" && strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) == "" {
+		_ = EnsureGeminiOAuthSettings(absHome)
+	}
 	workDir, err := os.MkdirTemp("", "qf-cli-loop-*")
 	if err != nil {
 		return "", err
@@ -321,6 +324,16 @@ func (s *Service) StartE2ERun(ctx context.Context, topicID uuid.UUID, providerID
 	}
 	stagesJSON, _ := json.Marshal(stages)
 
+	effectiveModel := strings.TrimSpace(modelOverride)
+	if effectiveModel == "" {
+		effectiveModel = strings.TrimSpace(spec.DefaultModel)
+	}
+	modelLabel := ""
+	if effectiveModel != "" {
+		modelLabel = fmt.Sprintf(" · model %s", effectiveModel)
+	}
+	initLog := fmt.Sprintf("▶ Bắt đầu chạy trọn gói E2E bằng %s%s...\n", spec.DisplayName, modelLabel)
+
 	runID := uuid.New()
 	var run E2ERun
 	var rawStages []byte
@@ -328,7 +341,7 @@ func (s *Service) StartE2ERun(ctx context.Context, topicID uuid.UUID, providerID
 		INSERT INTO e2e_runs (id, topic_id, provider_id, status, current_stage, stages_json, log_output, created_by)
 		VALUES ($1, $2, $3, 'running', 'approve', $4, $5, $6)
 		RETURNING id, topic_id, article_id, provider_id, status, current_stage, stages_json, log_output, error_message, started_at, finished_at, created_at
-	`, runID, topicID, spec.ID, stagesJSON, fmt.Sprintf("▶ Bắt đầu chạy trọn gói E2E bằng %s...\n", spec.DisplayName), createdBy).Scan(
+	`, runID, topicID, spec.ID, stagesJSON, initLog, createdBy).Scan(
 		&run.ID, &run.TopicID, &run.ArticleID, &run.ProviderID, &run.Status,
 		&run.CurrentStage, &rawStages, &run.LogOutput, &run.ErrorMessage,
 		&run.StartedAt, &run.FinishedAt, &run.CreatedAt,
@@ -344,7 +357,158 @@ func (s *Service) StartE2ERun(ctx context.Context, topicID uuid.UUID, providerID
 	s.activeE2E[runID] = cancel
 	s.mu.Unlock()
 
-	go s.executeE2E(e2eCtx, cancel, runID, topicID, spec, binPath, modelOverride, sourceURLs, cfg, stages, createdBy)
+	go s.executeE2E(e2eCtx, cancel, runID, topicID, spec, binPath, modelOverride, sourceURLs, cfg, stages, "approve", nil, initLog, createdBy)
+	return run, nil
+}
+
+func e2eStageRank(stage string) int {
+	switch stage {
+	case "approve":
+		return 1
+	case "research":
+		return 2
+	case "draft":
+		return 3
+	case "qa", "auto_revise":
+		return 4
+	default:
+		return 1
+	}
+}
+
+func e2eStageDisplayName(stage string) string {
+	switch stage {
+	case "approve":
+		return "1. Duyệt chủ đề"
+	case "research":
+		return "2. Nghiên cứu"
+	case "draft":
+		return "3. Viết bản nháp"
+	case "qa", "auto_revise":
+		return "4. Kiểm định QA"
+	default:
+		return stage
+	}
+}
+
+// ResumeE2ERun creates a new E2E run continuing from the first uncompleted stage
+// of a failed, canceled, or needs_attention E2E run — preserving completed stages
+// and any already-generated article so tokens and time are not wasted.
+func (s *Service) ResumeE2ERun(ctx context.Context, prevRunID uuid.UUID, providerID, modelOverride string, sourceURLs []string, createdBy pgtype.UUID) (E2ERun, error) {
+	if s.factory == nil || s.importer == nil {
+		return E2ERun{}, errors.New("handoff backend chưa được cấu hình")
+	}
+	prev, err := s.GetE2ERun(ctx, prevRunID)
+	if err != nil {
+		return E2ERun{}, fmt.Errorf("không tìm thấy phiên E2E cần chạy lại: %w", err)
+	}
+	if prev.Status == "running" {
+		return E2ERun{}, errors.New("phiên E2E này vẫn đang chạy")
+	}
+	if prev.Status == "completed" {
+		return E2ERun{}, errors.New("phiên E2E này đã hoàn tất")
+	}
+
+	spec, binPath, err := s.resolveProviderForLoop(ctx, providerID)
+	if err != nil {
+		return E2ERun{}, err
+	}
+	cfg := s.GetLoopConfig(ctx)
+
+	// Identify the first stage that did not succeed.
+	resumeFrom := prev.CurrentStage
+	for _, st := range prev.Stages {
+		if st.Status != "completed" && st.Status != "skipped" {
+			resumeFrom = st.Stage
+			break
+		}
+	}
+	if resumeFrom == "auto_revise" {
+		resumeFrom = "qa"
+	}
+	if e2eStageRank(resumeFrom) < 1 {
+		resumeFrom = "approve"
+	}
+
+	// Ensure article_id is available when resuming at QA.
+	var carryArticleID *uuid.UUID
+	if prev.ArticleID != nil {
+		idCopy := *prev.ArticleID
+		carryArticleID = &idCopy
+	}
+	if e2eStageRank(resumeFrom) >= e2eStageRank("qa") && carryArticleID == nil {
+		var latestID uuid.UUID
+		if err := s.pool.QueryRow(ctx, `SELECT id FROM articles WHERE topic_id = $1 ORDER BY updated_at DESC LIMIT 1`, prev.TopicID).Scan(&latestID); err == nil {
+			carryArticleID = &latestID
+		} else {
+			resumeFrom = "draft"
+		}
+	}
+
+	prevStageMap := make(map[string]E2EStageRecord, len(prev.Stages))
+	for _, st := range prev.Stages {
+		prevStageMap[st.Stage] = st
+	}
+
+	resumeRank := e2eStageRank(resumeFrom)
+	buildStage := func(stage, label string, enabled bool) E2EStageRecord {
+		if e2eStageRank(stage) < resumeRank {
+			if old, ok := prevStageMap[stage]; ok && old.Status == "completed" {
+				return E2EStageRecord{Stage: stage, Label: label, Status: "completed", Summary: old.Summary}
+			}
+			return E2EStageRecord{Stage: stage, Label: label, Status: "completed", Summary: "Đã hoàn tất trước đó"}
+		}
+		return E2EStageRecord{Stage: stage, Label: label, Status: pendingOrSkipped(enabled)}
+	}
+
+	stages := []E2EStageRecord{
+		buildStage("approve", "1. Duyệt chủ đề", true),
+		buildStage("research", "2. AI tự tìm tài liệu & Nghiên cứu", cfg.RunResearch),
+		buildStage("draft", "3. AI viết bản nháp tiếng Việt", cfg.RunDraft),
+		buildStage("qa", "4. Kiểm định chất lượng (QA)", cfg.RunQA),
+	}
+	if cfg.AutoReviseOnQAFail && cfg.MaxQAAutoRevisions > 0 {
+		stages = append(stages, E2EStageRecord{
+			Stage:  "auto_revise",
+			Label:  "5. Tự sửa nếu QA chưa đạt",
+			Status: "pending",
+		})
+	}
+	stagesJSON, _ := json.Marshal(stages)
+
+	effectiveModel := strings.TrimSpace(modelOverride)
+	if effectiveModel == "" {
+		effectiveModel = strings.TrimSpace(spec.DefaultModel)
+	}
+	modelLabel := ""
+	if effectiveModel != "" {
+		modelLabel = fmt.Sprintf(" · model %s", effectiveModel)
+	}
+	initLog := fmt.Sprintf("↻ Tiếp tục chạy lại E2E từ bước %s bằng %s%s (giữ nguyên các bước đã hoàn tất trước đó)...\n", e2eStageDisplayName(resumeFrom), spec.DisplayName, modelLabel)
+
+	runID := uuid.New()
+	var run E2ERun
+	var rawStages []byte
+	err = s.pool.QueryRow(ctx, `
+		INSERT INTO e2e_runs (id, topic_id, article_id, provider_id, status, current_stage, stages_json, log_output, created_by)
+		VALUES ($1, $2, $3, $4, 'running', $5, $6, $7, $8)
+		RETURNING id, topic_id, article_id, provider_id, status, current_stage, stages_json, log_output, error_message, started_at, finished_at, created_at
+	`, runID, prev.TopicID, carryArticleID, spec.ID, resumeFrom, stagesJSON, initLog, createdBy).Scan(
+		&run.ID, &run.TopicID, &run.ArticleID, &run.ProviderID, &run.Status,
+		&run.CurrentStage, &rawStages, &run.LogOutput, &run.ErrorMessage,
+		&run.StartedAt, &run.FinishedAt, &run.CreatedAt,
+	)
+	if err != nil {
+		return E2ERun{}, err
+	}
+	_ = json.Unmarshal(rawStages, &run.Stages)
+
+	e2eCtx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	s.mu.Lock()
+	s.activeE2E[runID] = cancel
+	s.mu.Unlock()
+
+	go s.executeE2E(e2eCtx, cancel, runID, prev.TopicID, spec, binPath, modelOverride, sourceURLs, cfg, stages, resumeFrom, carryArticleID, initLog, createdBy)
 	return run, nil
 }
 
@@ -359,6 +523,9 @@ func (s *Service) executeE2E(
 	sourceURLs []string,
 	cfg LoopConfig,
 	stages []E2EStageRecord,
+	startStage string,
+	initialArticleID *uuid.UUID,
+	initLog string,
 	createdBy pgtype.UUID,
 ) {
 	defer func() {
@@ -369,9 +536,14 @@ func (s *Service) executeE2E(
 	}()
 
 	logSink := &cappedLogBuffer{maxBytes: maxRunLogBytes}
-	logSink.WriteString(fmt.Sprintf("▶ Bắt đầu chạy trọn gói E2E bằng %s...\n", spec.DisplayName))
+	if strings.TrimSpace(initLog) != "" {
+		logSink.WriteString(initLog)
+	} else {
+		logSink.WriteString(fmt.Sprintf("▶ Bắt đầu chạy trọn gói E2E bằng %s...\n", spec.DisplayName))
+	}
 
-	var articleID *uuid.UUID
+	startRank := e2eStageRank(startStage)
+	articleID := initialArticleID
 	updateStage := func(stageName, status, summary string) {
 		for i := range stages {
 			if stages[i].Stage == stageName {
@@ -404,31 +576,33 @@ func (s *Service) executeE2E(
 	}
 
 	// Stage 1: Approve topic if needed
-	updateStage("approve", "running", "Kiểm tra trạng thái chủ đề")
-	var topicStatus, origQ, canonVI string
-	if err := s.pool.QueryRow(ctx, `SELECT status, original_question, canonical_query_vi FROM topics WHERE id = $1`, topicID).Scan(&topicStatus, &origQ, &canonVI); err != nil {
-		failE2E("approve", "failed", "Không tìm thấy chủ đề: "+err.Error())
-		return
-	}
-	if ymyl := scoring.CheckYMYLSafe(origQ, canonVI); !ymyl.Passed {
-		failE2E("approve", "needs_attention", "Chủ đề bị chặn tự động theo chính sách YMYL: "+ymyl.Reason)
-		return
-	}
-	if topicStatus != "approved" {
-		if !cfg.AutoApproveTopic {
-			failE2E("approve", "needs_attention", "Chủ đề chưa được duyệt (auto_approve_topic đang TẮT).")
+	if startRank <= e2eStageRank("approve") {
+		updateStage("approve", "running", "Kiểm tra trạng thái chủ đề")
+		var topicStatus, origQ, canonVI string
+		if err := s.pool.QueryRow(ctx, `SELECT status, original_question, canonical_query_vi FROM topics WHERE id = $1`, topicID).Scan(&topicStatus, &origQ, &canonVI); err != nil {
+			failE2E("approve", "failed", "Không tìm thấy chủ đề: "+err.Error())
 			return
 		}
-		if _, err := s.pool.Exec(ctx, `UPDATE topics SET status = 'approved', updated_at = NOW() WHERE id = $1`, topicID); err != nil {
-			failE2E("approve", "failed", "Không thể tự duyệt chủ đề: "+err.Error())
+		if ymyl := scoring.CheckYMYLSafe(origQ, canonVI); !ymyl.Passed {
+			failE2E("approve", "needs_attention", "Chủ đề bị chặn tự động theo chính sách YMYL: "+ymyl.Reason)
 			return
 		}
-		logSink.WriteString("✓ Đã tự động duyệt chủ đề.\n")
+		if topicStatus != "approved" {
+			if !cfg.AutoApproveTopic {
+				failE2E("approve", "needs_attention", "Chủ đề chưa được duyệt (auto_approve_topic đang TẮT).")
+				return
+			}
+			if _, err := s.pool.Exec(ctx, `UPDATE topics SET status = 'approved', updated_at = NOW() WHERE id = $1`, topicID); err != nil {
+				failE2E("approve", "failed", "Không thể tự duyệt chủ đề: "+err.Error())
+				return
+			}
+			logSink.WriteString("✓ Đã tự động duyệt chủ đề.\n")
+		}
+		updateStage("approve", "completed", "Đã duyệt")
 	}
-	updateStage("approve", "completed", "Đã duyệt")
 
 	// Stage 2: Research (with live web search!)
-	if cfg.RunResearch {
+	if cfg.RunResearch && startRank <= e2eStageRank("research") {
 		updateStage("research", "running", "Đang tạo gói nghiên cứu & gọi AI tìm tài liệu chính thức")
 		logSink.WriteString("\n── Bước 2: AI tự tìm tài liệu chính thức & Nghiên cứu ──\n")
 		job, err := s.factory.CreateResearchJobForTopic(ctx, topicID, sourceURLs, createdBy)
@@ -455,7 +629,7 @@ func (s *Service) executeE2E(
 	}
 
 	// Stage 3: Draft
-	if cfg.RunDraft {
+	if cfg.RunDraft && startRank <= e2eStageRank("draft") {
 		updateStage("draft", "running", "Đang viết bản nháp tiếng Việt từ báo cáo nghiên cứu")
 		logSink.WriteString("\n── Bước 3: AI viết bản nháp tiếng Việt ──\n")
 		job, err := s.factory.CreateJobForTopic(ctx, handoff.StepDraft, topicID, createdBy)
@@ -1093,6 +1267,32 @@ func (s *Service) HandleCancelE2ERun(w http.ResponseWriter, r *http.Request) {
 	}
 	run, _ := s.GetE2ERun(r.Context(), runID)
 	writeJSON(w, http.StatusOK, map[string]any{"e2e_run": run})
+}
+
+func (s *Service) HandleResumeE2ERun(w http.ResponseWriter, r *http.Request) {
+	runID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "e2e run id không hợp lệ"})
+		return
+	}
+	var body struct {
+		ProviderID string   `json:"provider_id"`
+		Model      string   `json:"model"`
+		SourceURLs []string `json:"source_urls"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}
+	var createdBy pgtype.UUID
+	if adm, ok := auth.FromContext(r.Context()); ok {
+		createdBy = pgtype.UUID{Bytes: adm.ID, Valid: true}
+	}
+	run, err := s.ResumeE2ERun(r.Context(), runID, body.ProviderID, body.Model, body.SourceURLs, createdBy)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"e2e_run": run})
 }
 
 func (s *Service) HandleStartArticleRevision(w http.ResponseWriter, r *http.Request) {

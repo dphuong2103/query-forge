@@ -129,7 +129,58 @@ export default function TopicsClient({
   const [startingResearch, setStartingResearch] = useState(false);
   const [e2eRun, setE2ERun] = useState<E2ERunRow | null>(null);
   const [startingE2E, setStartingE2E] = useState(false);
+  const [resumingE2E, setResumingE2E] = useState(false);
   const [bulkScoring, setBulkScoring] = useState(false);
+  const [cliProviders, setCliProviders] = useState<
+    Array<{
+      id: string;
+      display_name: string;
+      installed: boolean;
+      authenticated: boolean;
+      default_model: string;
+      available_models?: string[];
+    }>
+  >([]);
+  const [e2eProviderId, setE2EProviderId] = useState("");
+  const [e2eModel, setE2EModel] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/admin/cli/providers", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          d: {
+            providers?: Array<{
+              id: string;
+              display_name: string;
+              installed: boolean;
+              authenticated: boolean;
+              default_model: string;
+              available_models?: string[];
+            }>;
+            settings?: { default_cli_provider?: string };
+          } | null
+        ) => {
+          if (!active || !d?.providers) return;
+          setCliProviders(d.providers);
+          const ready = d.providers.filter(
+            (p) => p.installed && p.authenticated
+          );
+          const defId = d.settings?.default_cli_provider || "";
+          const chosen =
+            ready.find((p) => p.id === defId) || ready[0] || null;
+          if (chosen) {
+            setE2EProviderId(chosen.id);
+            setE2EModel(chosen.default_model || "");
+          }
+        }
+      )
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     return data.topics.filter((t) => {
@@ -206,7 +257,11 @@ export default function TopicsClient({
       const res = await fetch(`/api/admin/topics/${selected.id}/run-e2e`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source_urls: urls }),
+        body: JSON.stringify({
+          source_urls: urls,
+          provider_id: e2eProviderId || undefined,
+          model: e2eModel.trim() || undefined,
+        }),
       });
       const d = (await res.json().catch(() => ({}))) as {
         error?: string;
@@ -222,6 +277,42 @@ export default function TopicsClient({
       );
     } finally {
       setStartingE2E(false);
+    }
+  }
+
+  async function handleResumeE2E() {
+    if (!e2eRun) return;
+    setError(null);
+    setNotice(null);
+    setResumingE2E(true);
+    try {
+      const urls = researchSourceURLs
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await fetch(`/api/admin/e2e-runs/${e2eRun.id}/resume`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source_urls: urls,
+          provider_id: e2eProviderId || undefined,
+          model: e2eModel.trim() || undefined,
+        }),
+      });
+      const d = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        e2e_run?: E2ERunRow;
+      };
+      if (!res.ok || !d.e2e_run) {
+        setError(d.error || "Không thể chạy lại từ bước lỗi");
+        return;
+      }
+      setE2ERun(d.e2e_run);
+      setNotice(
+        "Đã tiếp tục chạy lại từ bước lỗi (giữ nguyên các bước đã hoàn tất trước đó)."
+      );
+    } finally {
+      setResumingE2E(false);
     }
   }
 
@@ -809,6 +900,66 @@ export default function TopicsClient({
                         Chỉnh Prompt &amp; Loop ⚙
                       </Link>
                     </div>
+
+                    {(() => {
+                      const readyProvs = cliProviders.filter(
+                        (p) => p.installed && p.authenticated
+                      );
+                      if (readyProvs.length === 0) return null;
+                      const chosenProv =
+                        readyProvs.find((p) => p.id === e2eProviderId) ||
+                        readyProvs[0];
+                      const availModels = chosenProv?.available_models || [];
+                      return (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                          <select
+                            value={e2eProviderId}
+                            onChange={(e) => {
+                              const nextId = e.target.value;
+                              setE2EProviderId(nextId);
+                              const nextP = readyProvs.find(
+                                (p) => p.id === nextId
+                              );
+                              setE2EModel(nextP?.default_model || "");
+                            }}
+                            className="rounded border border-light-admin-border bg-light-surface-card px-2 py-1 font-medium"
+                            aria-label="Chọn AI CLI đã đăng nhập"
+                          >
+                            {readyProvs.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.display_name} ✓
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={
+                              e2eModel === "" || availModels.includes(e2eModel)
+                                ? e2eModel
+                                : "__custom__"
+                            }
+                            onChange={(e) => {
+                              if (e.target.value !== "__custom__") {
+                                setE2EModel(e.target.value);
+                              }
+                            }}
+                            className="rounded border border-light-admin-border bg-light-surface-card px-2 py-1 font-code"
+                            aria-label="Chọn model cụ thể"
+                          >
+                            <option value="">Model: Mặc định CLI</option>
+                            {availModels.map((m) => (
+                              <option key={m} value={m}>
+                                {m}
+                              </option>
+                            ))}
+                            {e2eModel !== "" &&
+                              !availModels.includes(e2eModel) && (
+                                <option value="__custom__">{e2eModel}</option>
+                              )}
+                          </select>
+                        </div>
+                      );
+                    })()}
+
                     <button
                       type="button"
                       disabled={
@@ -870,11 +1021,38 @@ export default function TopicsClient({
                           ))}
                         </ul>
 
+                        {e2eRun.status === "failed" && e2eRun.error_message && (
+                          <div className="rounded border border-danger/40 bg-danger-container px-2.5 py-2 text-[11px] text-on-danger-container">
+                            <strong>✖ Lỗi:</strong> {e2eRun.error_message}
+                          </div>
+                        )}
+
                         {e2eRun.status === "needs_attention" && (
                           <div className="rounded border border-amber-500/40 bg-amber-container px-2.5 py-2 text-[11px] text-on-amber-container">
                             <strong>⚠️ AI báo thiếu dữ liệu:</strong>{" "}
                             {e2eRun.error_message}
                           </div>
+                        )}
+
+                        {(e2eRun.status === "failed" ||
+                          e2eRun.status === "canceled" ||
+                          e2eRun.status === "needs_attention") && (
+                          <button
+                            type="button"
+                            disabled={resumingE2E || startingE2E}
+                            onClick={handleResumeE2E}
+                            className="w-full py-2 rounded border border-primary bg-light-surface-card text-primary hover:bg-primary hover:text-on-primary text-xs font-semibold transition-colors disabled:opacity-50"
+                          >
+                            {resumingE2E
+                              ? "Đang chạy lại từ bước lỗi..."
+                              : `↻ Chạy lại từ bước lỗi (${
+                                  (e2eRun.stages || []).find(
+                                    (st) =>
+                                      st.status !== "completed" &&
+                                      st.status !== "skipped"
+                                  )?.label || e2eRun.current_stage
+                                })`}
+                          </button>
                         )}
 
                         {e2eRun.status === "completed" && (

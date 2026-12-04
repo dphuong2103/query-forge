@@ -192,3 +192,48 @@ func TestStartRunEndToEndWithPostgres(t *testing.T) {
 	}
 	t.Fatal("timed out waiting for CLI run to complete")
 }
+
+func TestGeminiExtractOutputAndSettings(t *testing.T) {
+	var geminiSpec ProviderSpec
+	for _, sp := range BuiltinProviders() {
+		if sp.ID == "gemini" {
+			geminiSpec = sp
+			break
+		}
+	}
+	if geminiSpec.ID != "gemini" {
+		t.Fatal("gemini builtin spec missing")
+	}
+
+	// Verify model injection puts -m <model> cleanly at front
+	args := buildExecArgs(geminiSpec, "hi", "/tmp/p", "/tmp/o", "gemini-2.5-pro")
+	if len(args) < 4 || args[0] != "-m" || args[1] != "gemini-2.5-pro" {
+		t.Fatalf("unexpected gemini args: %#v", args)
+	}
+
+	// Verify multi-line JSON with YOLO banner prefix extracts "response"
+	noisyStdout := "YOLO mode is enabled. All tool calls will be automatically approved.\n{\n  \"session_id\": \"abc\",\n  \"response\": \"{\\\"ok\\\":true}\"\n}\n"
+	got, err := ExtractOutput(geminiSpec, noisyStdout, "")
+	if err != nil {
+		t.Fatalf("ExtractOutput failed: %v", err)
+	}
+	if got != `{"ok":true}` {
+		t.Fatalf("unexpected extracted response: %q", got)
+	}
+
+	// Verify structured Gemini CLI JSON error surfaces cleanly
+	errStdout := "YOLO mode is enabled.\n{\n  \"error\": {\n    \"message\": \"API key invalid\",\n    \"code\": 41\n  }\n}\n"
+	if _, err := ExtractOutput(geminiSpec, errStdout, ""); err == nil || !strings.Contains(err.Error(), "API key invalid") {
+		t.Fatalf("expected structured CLI error, got: %v", err)
+	}
+
+	// Verify EnsureGeminiOAuthSettings writes oauth-personal
+	tmpHome := t.TempDir()
+	if err := EnsureGeminiOAuthSettings(tmpHome); err != nil {
+		t.Fatalf("EnsureGeminiOAuthSettings: %v", err)
+	}
+	b, err := os.ReadFile(tmpHome + "/.gemini/settings.json")
+	if err != nil || !strings.Contains(string(b), `"oauth-personal"`) {
+		t.Fatalf("expected oauth-personal in settings.json, got err=%v content=%s", err, string(b))
+	}
+}

@@ -251,7 +251,7 @@ func (s *Service) mergedProviderSpecs(ctx context.Context) ([]ProviderSpec, erro
 			if existing, ok := byID[id]; ok {
 				existing.Enabled = enabled
 				existing.DefaultModel = defaultModel
-				if len(execArgs) > 0 {
+				if !existing.IsBuiltin && len(execArgs) > 0 {
 					existing.ExecArgs = execArgs
 				}
 				if notes != "" {
@@ -414,6 +414,9 @@ func (s *Service) SaveCredentials(ctx context.Context, providerID string, envVar
 		if err := os.WriteFile(target, []byte(strings.TrimSpace(authFileContent)+"\n"), 0o600); err != nil {
 			return ProviderStatusView{}, fmt.Errorf("không thể ghi file xác thực: %w", err)
 		}
+		if spec.ID == "gemini" {
+			_ = EnsureGeminiOAuthSettings(absHome)
+		}
 	}
 
 	execJSON, _ := json.Marshal(spec.ExecArgs)
@@ -558,6 +561,9 @@ func (s *Service) executeRun(
 	if err != nil {
 		s.markRunFailed(runID, "failed", err.Error(), "", "")
 		return
+	}
+	if spec.ID == "gemini" && strings.TrimSpace(spec.SavedEnv["GEMINI_API_KEY"]) == "" && strings.TrimSpace(spec.SavedEnv["GOOGLE_API_KEY"]) == "" && strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) == "" {
+		_ = EnsureGeminiOAuthSettings(absHome)
 	}
 
 	workDir, err := os.MkdirTemp("", "qf-cli-run-*")

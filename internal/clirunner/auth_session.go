@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -83,6 +84,9 @@ func (m *AuthManager) Start(spec ProviderSpec) (AuthSessionView, error) {
 	if err != nil {
 		return AuthSessionView{}, err
 	}
+	if spec.ID == "gemini" {
+		_ = EnsureGeminiOAuthSettings(absHome)
+	}
 
 	m.mu.Lock()
 	// Cancel any previous running auth session for the same provider.
@@ -123,9 +127,12 @@ func (m *AuthManager) Start(spec ProviderSpec) (AuthSessionView, error) {
 	m.mu.Unlock()
 
 	go sess.pump(ctx)
+	if spec.ID == "gemini" && spec.AuthFileRelPath != "" {
+		go sess.watchAuthFileCompletion(ctx, filepath.Join(absHome, spec.AuthFileRelPath))
+	}
 
 	// Give the CLI a tiny moment so initial URL/code output is often ready immediately.
-	time.Sleep(250 * time.Millisecond)
+	time.Sleep(400 * time.Millisecond)
 	return sess.snapshot(), nil
 }
 
@@ -222,7 +229,7 @@ func (s *authSession) pump(ctx context.Context) {
 	if s.finishedAt == nil {
 		s.finishedAt = &now
 	}
-	if s.state == "canceled" {
+	if s.state == "canceled" || s.state == "succeeded" {
 		return
 	}
 	if waitErr == nil {
@@ -243,6 +250,33 @@ func (s *authSession) pump(ctx context.Context) {
 		s.exitCode = -1
 	}
 	s.errMsg = waitErr.Error()
+}
+
+func (s *authSession) watchAuthFileCompletion(ctx context.Context, authFilePath string) {
+	ticker := time.NewTicker(600 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.mu.Lock()
+			running := s.state == "running"
+			started := s.startedAt
+			s.mu.Unlock()
+			if !running {
+				return
+			}
+			if st, err := os.Stat(authFilePath); err == nil && st.Size() > 20 && st.ModTime().After(started) {
+				time.Sleep(700 * time.Millisecond)
+				s.mu.Lock()
+				s.buf.WriteString("\n✓ Đã lưu tệp xác thực Google OAuth thành công.\n")
+				s.mu.Unlock()
+				s.terminate("succeeded", "")
+				return
+			}
+		}
+	}
 }
 
 func (s *authSession) terminate(state, reason string) {
