@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { CLIProviderView } from "@/components/CLIRunnerClient";
+import WorkflowGuideStrip from "@/components/WorkflowGuideStrip";
 
 interface CLIRunRow {
   id: string;
@@ -57,37 +58,55 @@ const STEP_META: Array<{
   key: HandoffStep;
   label: string;
   batchable: boolean;
+  optional: boolean;
   formatLabel: string;
+  nextHref: string;
+  nextLabel: string;
 }> = [
   {
     key: "query_mapping",
-    label: "1. Ánh xạ truy vấn VN",
+    label: "1. Dịch sang truy vấn VN",
     batchable: true,
-    formatLabel: "JSON (batch tối đa 20)",
+    optional: true,
+    formatLabel: "Tùy chọn · Dịch câu hỏi tiếng Anh sang tiếng Việt (gộp tối đa 20)",
+    nextHref: "/admin/topics",
+    nextLabel: "Mở Chủ đề & SEO để duyệt & nghiên cứu",
   },
   {
     key: "scoring_classifiers",
-    label: "2. Chấm điểm [AI Est]",
+    label: "2. Chấm điểm SEO ưu tiên",
     batchable: true,
-    formatLabel: "JSON [AI Est] (batch tối đa 20)",
+    optional: true,
+    formatLabel: "Tùy chọn · Chấm điểm 0–100 để chọn chủ đề đáng viết trước",
+    nextHref: "/admin/topics",
+    nextLabel: "Mở Chủ đề & SEO xem điểm & duyệt",
   },
   {
     key: "research",
-    label: "3. Nghiên cứu nguồn",
+    label: "3. Đọc tài liệu & Nghiên cứu",
     batchable: false,
-    formatLabel: "JSON (khớp URL nguồn)",
+    optional: false,
+    formatLabel: "Bắt buộc · Rút ra ý chính kèm link nguồn chính thức",
+    nextHref: "/admin/research",
+    nextLabel: "Mở Báo cáo nghiên cứu để viết bản nháp",
   },
   {
     key: "draft",
-    label: "4. Viết bản nháp",
+    label: "4. Viết bài nháp tiếng Việt",
     batchable: false,
-    formatLabel: "YAML Front-matter + Markdown + Claims-to-Sources",
+    optional: false,
+    formatLabel: "Bắt buộc · Sinh bài hướng dẫn hoàn chỉnh từ nghiên cứu",
+    nextHref: "/admin/articles",
+    nextLabel: "Mở Bài viết & Duyệt để biên tập & xuất bản",
   },
   {
     key: "qa",
-    label: "5. Kiểm định QA",
+    label: "5. Kiểm định chất lượng (QA)",
     batchable: false,
-    formatLabel: "JSON QA",
+    optional: true,
+    formatLabel: "Tùy chọn · Nhờ AI rà lỗi kỹ thuật và văn phong trước khi đăng",
+    nextHref: "/admin/articles",
+    nextLabel: "Mở Bài viết & Duyệt để hoàn tất xuất bản",
   },
 ];
 
@@ -394,17 +413,24 @@ export default function HandoffClient({
       </header>
 
       <main className="flex-1 p-gutter-lg flex flex-col gap-gutter-lg">
+        <WorkflowGuideStrip />
+
         {/* Mode explanation */}
-        <div className="rounded-lg border border-primary-border bg-primary-container px-4 py-2.5 text-xs text-on-primary-container">
-          <strong>2 cách xử lý Handoff (Không cần API key trả phí):</strong>{" "}
-          (1) Nhấn <strong>Chạy bằng CLI</strong> ngay bên dưới để gọi Codex /
-          Claude Code / Gemini CLI đã đăng nhập tại{" "}
-          <Link href="/admin/cli" className="underline font-semibold">
-            AI CLI &amp; Đăng nhập
+        <div className="rounded-lg border border-primary-border bg-primary-container px-4 py-2.5 text-xs text-on-primary-container leading-relaxed">
+          <strong>Mẹo dễ hiểu:</strong> Bạn <strong>không cần</strong> làm cả 5 bước ở đây! Bước 1 (dịch tên) và Bước 2 (chấm điểm) chỉ là{" "}
+          <strong>tùy chọn</strong> khi lọc hàng loạt câu hỏi tiếng Anh. Để viết 1 bài nhanh nhất, chỉ cần đi thẳng từ{" "}
+          <Link href="/admin/topics" className="underline font-semibold">
+            1. Chủ đề &amp; SEO
           </Link>{" "}
-          — hệ thống tự động nhận kết quả và nhập vào pipeline khi AI hoàn tất;
-          hoặc (2) sao chép / tải Prompt Pack (<code>.md</code>) vào ứng dụng
-          chat cá nhân rồi dán kết quả trở lại.
+          →{" "}
+          <Link href="/admin/research" className="underline font-semibold">
+            2. Báo cáo nghiên cứu
+          </Link>{" "}
+          →{" "}
+          <Link href="/admin/articles" className="underline font-semibold">
+            3. Bài viết &amp; Duyệt
+          </Link>{" "}
+          và nhấn chạy AI CLI ngay trên từng màn hình.
         </div>
 
         {/* Grouped by step summary cards */}
@@ -695,6 +721,29 @@ export default function HandoffClient({
                     )}
                   </div>
                 </div>
+
+                {selected.status === "imported" && (() => {
+                  const meta = STEP_META.find((m) => m.key === selected.step);
+                  if (!meta) return null;
+                  return (
+                    <div className="rounded-lg border border-success bg-success-container px-4 py-3 text-xs text-on-success-container flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="font-semibold">
+                          ✓ Bước «{meta.label}» đã hoàn tất và lưu vào hệ thống!
+                        </div>
+                        <div className="text-[11px] opacity-90 mt-0.5">
+                          Nhấn nút bên phải để chuyển thẳng sang màn hình tiếp theo.
+                        </div>
+                      </div>
+                      <Link
+                        href={meta.nextHref}
+                        className="px-3.5 py-2 rounded bg-success text-on-success font-semibold shrink-0"
+                      >
+                        {meta.nextLabel} →
+                      </Link>
+                    </div>
+                  );
+                })()}
 
                 {/* 1-Click AI CLI Runner (auto-triggers import on completion) */}
                 <div className="rounded-lg border border-light-admin-border bg-light-admin-surface p-3 flex flex-col gap-2.5 text-xs">

@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import WorkflowGuideStrip from "@/components/WorkflowGuideStrip";
+import InlineCLIRunner from "@/components/InlineCLIRunner";
 
 export interface ResearchReportRow {
   id: string;
@@ -31,6 +33,7 @@ export default function ResearchClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [draftJobId, setDraftJobId] = useState<string | null>(null);
 
   const selected = reports.find((r) => r.id === selectedId) || reports[0] || null;
 
@@ -53,8 +56,9 @@ export default function ResearchClient({
         return;
       }
       if (data.mode === "handoff" && data.handoff_job) {
+        setDraftJobId(data.handoff_job.id);
         setNotice(
-          `Đã tạo Prompt Pack viết bản nháp (Job ID: ${data.handoff_job.id.slice(0, 8)}). Mở mục Handoff LLM để sao chép/tải .md và dán kết quả.`
+          "Đã tạo gói viết bản nháp tiếng Việt. Nhấn «Chạy ngay bằng AI CLI» bên dưới để AI viết bài tự động."
         );
         return;
       }
@@ -78,6 +82,8 @@ export default function ResearchClient({
       </header>
 
       <main className="flex-1 p-gutter-lg flex flex-col gap-gutter-md">
+        <WorkflowGuideStrip current="research" />
+
         {notice && (
           <div className="rounded border border-primary-border bg-primary-container px-4 py-2 text-xs text-on-primary-container flex items-center justify-between gap-2">
             <span>{notice}</span>
@@ -106,7 +112,10 @@ export default function ResearchClient({
                 {reports.map((r) => (
                   <li
                     key={r.id}
-                    onClick={() => setSelectedId(r.id)}
+                    onClick={() => {
+                      setSelectedId(r.id);
+                      setDraftJobId(null);
+                    }}
                     className={`p-3 cursor-pointer text-xs flex flex-col gap-1 ${
                       selected?.id === r.id ? "bg-primary-container" : "hover:bg-light-admin-surface"
                     }`}
@@ -148,9 +157,34 @@ export default function ResearchClient({
                     onClick={() => triggerDraft(selected.topic_id)}
                     className="px-3 py-1.5 rounded bg-primary text-on-primary text-xs font-semibold shrink-0 disabled:opacity-50"
                   >
-                    {busy ? "Đang viết & QA..." : "Tạo bản nháp tiếng Việt"}
+                    {busy ? "Đang tạo gói viết bài..." : "Bước tiếp: Viết bản nháp tiếng Việt"}
                   </button>
                 </div>
+
+                {(selected.claims_json?.length || 0) <= 1 && (
+                  <div className="rounded border border-amber-500/40 bg-amber-container px-3 py-2 text-xs text-on-amber-container flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <strong>Lưu ý:</strong> Báo cáo này mới chỉ có{" "}
+                      {selected.claims_json?.length || 0} luận điểm. Nếu tài liệu gốc chưa đủ chi tiết cho chủ đề này, hãy quay lại{" "}
+                      <strong>Chủ đề &amp; SEO</strong> dán 1–3 link tài liệu chính thức đúng chủ đề rồi chạy Nghiên cứu lại trước khi viết bài.
+                    </span>
+                    <Link
+                      href="/admin/topics"
+                      className="font-semibold underline shrink-0"
+                    >
+                      Bổ sung link nguồn →
+                    </Link>
+                  </div>
+                )}
+
+                {draftJobId && (
+                  <InlineCLIRunner
+                    handoffJobId={draftJobId}
+                    title="Chạy AI viết bản nháp tiếng Việt từ báo cáo nghiên cứu"
+                    nextStepHref="/admin/articles"
+                    nextStepLabel="Mở Bài viết & Duyệt"
+                  />
+                )}
 
                 <div>
                   <h3 className="text-xs font-semibold mb-2">

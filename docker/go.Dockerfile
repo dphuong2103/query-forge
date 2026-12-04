@@ -16,7 +16,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/api ./c
 FROM node:22-bookworm-slim
 LABEL org.opencontainers.image.source="https://github.com/dphuong2103/query-forge"
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates tzdata git curl \
+ && apt-get install -y --no-install-recommends ca-certificates tzdata git curl bubblewrap \
  && rm -rf /var/lib/apt/lists/* \
  && npm install -g --no-fund --no-audit @openai/codex @anthropic-ai/claude-code @google/gemini-cli \
  && npm cache clean --force \

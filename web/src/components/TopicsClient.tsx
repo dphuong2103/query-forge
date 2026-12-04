@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { ClusterRecord } from "@/lib/api";
+import WorkflowGuideStrip from "@/components/WorkflowGuideStrip";
+import InlineCLIRunner from "@/components/InlineCLIRunner";
 
 interface GateResult {
   passed: boolean;
@@ -100,6 +102,9 @@ export default function TopicsClient({
   const [mergeTargetId, setMergeTargetId] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [researchSourceURLs, setResearchSourceURLs] = useState("");
+  const [researchJobId, setResearchJobId] = useState<string | null>(null);
+  const [startingResearch, setStartingResearch] = useState(false);
 
   const filtered = useMemo(() => {
     return data.topics.filter((t) => {
@@ -133,6 +138,7 @@ export default function TopicsClient({
   function selectTopic(t: TopicRow) {
     setSelectedId(t.id);
     setEditQuery(t.canonical_query_vi);
+    setResearchJobId(null);
     setEditClusterId(t.cluster_id);
     setRejectReason("");
     setMergeTargetId("");
@@ -245,6 +251,21 @@ export default function TopicsClient({
       </header>
 
       <main className="flex-1 p-gutter-lg flex flex-col gap-gutter-lg">
+        <WorkflowGuideStrip current="topics" />
+
+        <div className="rounded-lg border border-light-admin-border bg-light-surface-card px-4 py-2.5 text-xs text-light-admin-on-surface-variant leading-relaxed">
+          <strong className="text-light-admin-on-surface">
+            Cách dùng nhanh:
+          </strong>{" "}
+          Chọn 1 câu hỏi đáng viết → (tùy chọn) sửa tiêu đề tiếng Việt và nhấn{" "}
+          <strong className="text-light-admin-on-surface">Lưu &amp; chấm lại</strong>{" "}
+          để xem điểm SEO → nhấn{" "}
+          <strong className="text-light-admin-on-surface">Duyệt chủ đề</strong> →
+          dán 1–3 link tài liệu chính thức (hoặc để hệ thống tự tải) rồi nhấn{" "}
+          <strong className="text-light-admin-on-surface">Bắt đầu Nghiên cứu</strong>{" "}
+          và chạy AI ngay tại đây.
+        </div>
+
         {notice && (
           <div className="rounded border border-primary-border bg-primary-container px-4 py-2 text-xs text-on-primary-container">
             {notice}
@@ -605,35 +626,76 @@ export default function TopicsClient({
                   </button>
 
                   {selected.status === "approved" && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setError(null);
-                        setNotice(null);
-                        const r = await fetch(`/api/admin/topics/${selected.id}/research`, {
-                          method: "POST",
-                        });
-                        const d = (await r.json().catch(() => ({}))) as {
-                          error?: string;
-                          mode?: string;
-                          handoff_job?: { id: string };
-                        };
-                        if (!r.ok) {
-                          setError(d.error || "Không thể chạy Nghiên cứu");
-                          return;
-                        }
-                        if (d.mode === "handoff" && d.handoff_job) {
-                          setNotice(
-                            `Đã tạo Prompt Pack Nghiên cứu (Job ID: ${d.handoff_job.id.slice(0, 8)}). Mở mục Handoff LLM để copy/tải .md và dán kết quả.`
-                          );
-                          return;
-                        }
-                        setNotice("Đã hoàn thành AI Research. Xem báo cáo tại mục Báo cáo nghiên cứu.");
-                      }}
-                      className="w-full py-2 rounded border border-primary bg-primary-container text-on-primary-container text-xs font-semibold"
-                    >
-                      Bắt đầu Nghiên cứu (Handoff / API)
-                    </button>
+                    <div className="flex flex-col gap-2 border-t border-light-admin-border pt-3">
+                      <label className="flex flex-col gap-1 text-xs">
+                        <span className="font-semibold">
+                          Link tài liệu chính thức để AI đọc (tùy chọn, mỗi dòng 1 URL)
+                        </span>
+                        <textarea
+                          rows={2}
+                          value={researchSourceURLs}
+                          onChange={(e) => setResearchSourceURLs(e.target.value)}
+                          placeholder={"https://support.google.com/a/answer/33786\nhttps://developers.cloudflare.com/..."}
+                          className="rounded border border-light-admin-border px-2.5 py-1.5 font-code text-[11px]"
+                        />
+                        <span className="text-[11px] text-light-admin-on-surface-variant">
+                          Nên dán 1–3 link docs chính hãng đúng chủ đề này để AI viết chính xác và sâu hơn (nếu để trống, hệ thống tự tải docs mặc định của cụm).
+                        </span>
+                      </label>
+                      <button
+                        type="button"
+                        disabled={startingResearch}
+                        onClick={async () => {
+                          setError(null);
+                          setNotice(null);
+                          setStartingResearch(true);
+                          try {
+                            const urls = researchSourceURLs
+                              .split(/\r?\n/)
+                              .map((s) => s.trim())
+                              .filter(Boolean);
+                            const r = await fetch(`/api/admin/topics/${selected.id}/research`, {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ source_urls: urls }),
+                            });
+                            const d = (await r.json().catch(() => ({}))) as {
+                              error?: string;
+                              mode?: string;
+                              handoff_job?: { id: string };
+                            };
+                            if (!r.ok) {
+                              setError(d.error || "Không thể chạy Nghiên cứu");
+                              return;
+                            }
+                            if (d.mode === "handoff" && d.handoff_job) {
+                              setResearchJobId(d.handoff_job.id);
+                              setNotice(
+                                "Đã tải tài liệu chính thức & tạo gói Nghiên cứu. Nhấn «Chạy ngay bằng AI CLI» bên dưới để AI đọc và tóm tắt."
+                              );
+                              return;
+                            }
+                            setNotice("Đã hoàn thành AI Research. Xem báo cáo tại mục Báo cáo nghiên cứu.");
+                          } finally {
+                            setStartingResearch(false);
+                          }
+                        }}
+                        className="w-full py-2 rounded border border-primary bg-primary-container text-on-primary-container text-xs font-semibold disabled:opacity-50"
+                      >
+                        {startingResearch
+                          ? "Đang tải tài liệu chính thức..."
+                          : "Bước tiếp: Bắt đầu Nghiên cứu nguồn"}
+                      </button>
+
+                      {researchJobId && (
+                        <InlineCLIRunner
+                          handoffJobId={researchJobId}
+                          title="Chạy AI đọc tài liệu & lập báo cáo nghiên cứu"
+                          nextStepHref="/admin/research"
+                          nextStepLabel="Mở Báo cáo nghiên cứu"
+                        />
+                      )}
+                    </div>
                   )}
                 </div>
               </>

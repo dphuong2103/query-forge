@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import SafeMarkdown from "@/components/SafeMarkdown";
 import ArticleMediaPanel from "@/components/ArticleMediaPanel";
+import WorkflowGuideStrip from "@/components/WorkflowGuideStrip";
+import InlineCLIRunner from "@/components/InlineCLIRunner";
 import { ARTICLE_VERIFICATION_CHECKLIST } from "@/lib/admin-guide-data";
 
 export interface InternalLinkSuggestion {
@@ -151,6 +153,7 @@ export default function ArticlesClient({
   const [scheduledFor, setScheduledFor] = useState(defaultScheduleInput());
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [qaJobId, setQaJobId] = useState<string | null>(null);
 
   const selected = articles.find((a) => a.id === selectedId) || null;
 
@@ -326,6 +329,20 @@ export default function ArticlesClient({
       </header>
 
       <main className="flex-1 p-gutter-lg flex flex-col gap-gutter-lg">
+        <WorkflowGuideStrip current="articles" />
+
+        {qaJobId && (
+          <InlineCLIRunner
+            handoffJobId={qaJobId}
+            title="Chạy AI kiểm định chất lượng (QA) cho bài viết"
+            nextStepHref="/admin/articles"
+            nextStepLabel="Tải lại kết quả QA"
+            onCompleted={() => {
+              void refreshList();
+            }}
+          />
+        )}
+
         {notice && (
           <div className="rounded border border-primary-border bg-primary-container px-4 py-2 text-xs text-on-primary-container">
             {notice}
@@ -426,8 +443,9 @@ export default function ArticlesClient({
                           setError(d.error || "Không thể tạo QA Handoff Pack");
                           return;
                         }
+                        setQaJobId(d.job.id);
                         setNotice(
-                          `Đã tạo Prompt Pack QA (Job ID: ${d.job.id.slice(0, 8)}). Mở mục Handoff LLM để copy/tải .md và dán kết quả QA.`
+                          "Đã tạo gói kiểm định QA. Nhấn «Chạy ngay bằng AI CLI» phía trên để AI rà bài tự động."
                         );
                       }}
                       className="px-2.5 py-1 rounded border border-light-admin-border hover:border-primary text-xs font-medium"

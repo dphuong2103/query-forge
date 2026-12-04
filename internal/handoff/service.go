@@ -50,9 +50,10 @@ func NewService(pool *pgxpool.Pool, queries *sqlc.Queries, fetcher *ai.SafeFetch
 }
 
 type CreateJobInput struct {
-	Step      string
-	EntityIDs []uuid.UUID
-	CreatedBy pgtype.UUID
+	Step       string
+	EntityIDs  []uuid.UUID
+	SourceURLs []string
+	CreatedBy  pgtype.UUID
 }
 
 func (s *Service) CreateJobForTopic(ctx context.Context, step string, topicID uuid.UUID, createdBy pgtype.UUID) (sqlc.LlmHandoffJob, error) {
@@ -60,6 +61,15 @@ func (s *Service) CreateJobForTopic(ctx context.Context, step string, topicID uu
 		Step:      step,
 		EntityIDs: []uuid.UUID{topicID},
 		CreatedBy: createdBy,
+	})
+}
+
+func (s *Service) CreateResearchJobForTopic(ctx context.Context, topicID uuid.UUID, sourceURLs []string, createdBy pgtype.UUID) (sqlc.LlmHandoffJob, error) {
+	return s.CreateJob(ctx, CreateJobInput{
+		Step:       StepResearch,
+		EntityIDs:  []uuid.UUID{topicID},
+		SourceURLs: sourceURLs,
+		CreatedBy:  createdBy,
 	})
 }
 
@@ -176,14 +186,39 @@ func (s *Service) CreateJob(ctx context.Context, in CreateJobInput) (sqlc.LlmHan
 			return sqlc.LlmHandoffJob{}, err
 		}
 		var candidateURLs []string
-		if an, aErr := s.queries.GetSEOAnalysisByTopicID(ctx, t.ID); aErr == nil && strings.TrimSpace(an.OfficialSourceUrl) != "" {
-			candidateURLs = append(candidateURLs, strings.TrimSpace(an.OfficialSourceUrl))
+		seenURL := map[string]bool{}
+		addCandidate := func(raw string) {
+			u := strings.TrimSpace(raw)
+			if u == "" || seenURL[u] || len(candidateURLs) >= 5 {
+				return
+			}
+			if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+				return
+			}
+			seenURL[u] = true
+			candidateURLs = append(candidateURLs, u)
 		}
+		for _, u := range in.SourceURLs {
+			addCandidate(u)
+		}
+		if an, aErr := s.queries.GetSEOAnalysisByTopicID(ctx, t.ID); aErr == nil && strings.TrimSpace(an.OfficialSourceUrl) != "" {
+			addCandidate(an.OfficialSourceUrl)
+		}
+		// If neither admin nor analyzer provided URLs, use curated official docs for this cluster and live-fetch them.
+		if len(candidateURLs) == 0 {
+			mockOut, _ := (ai.MockGroundedProvider{}).GenerateResearch(ctx, t.CanonicalQueryVi, cluster.Slug, sysPrompt, nil)
+			for _, src := range mockOut.Sources {
+				addCandidate(src.URL)
+			}
+		}
+
 		var fetched []ai.FetchedSource
+		liveFetched := 0
 		for _, u := range candidateURLs {
 			res, fErr := s.fetcher.Fetch(ctx, u)
-			if fErr == nil && res.StatusCode >= 200 && res.StatusCode < 400 {
+			if fErr == nil && res.StatusCode >= 200 && res.StatusCode < 400 && len(strings.TrimSpace(res.ExtractedText)) >= 80 {
 				fetched = append(fetched, res)
+				liveFetched++
 			}
 		}
 		if len(fetched) == 0 {
@@ -211,6 +246,7 @@ func (s *Service) CreateJob(ctx context.Context, in CreateJobInput) (sqlc.LlmHan
 		}
 		contextMap["sources"] = persistedSources
 		contextMap["topic_title"] = t.CanonicalQueryVi
+		contextMap["live_fetched_count"] = liveFetched
 		pack = BuildResearchPack(jobID, t.ID, t.CanonicalQueryVi, cluster.Slug, sysPrompt, fetched)
 
 	case StepDraft:
@@ -748,8 +784,9 @@ func (s *Service) HandleListJobs(w http.ResponseWriter, r *http.Request) {
 }
 
 type createHandoffJobRequest struct {
-	Step      string   `json:"step"`
-	EntityIDs []string `json:"entity_ids"`
+	Step       string   `json:"step"`
+	EntityIDs  []string `json:"entity_ids"`
+	SourceURLs []string `json:"source_urls"`
 }
 
 func (s *Service) HandleCreateJob(w http.ResponseWriter, r *http.Request) {
@@ -772,9 +809,10 @@ func (s *Service) HandleCreateJob(w http.ResponseWriter, r *http.Request) {
 		createdBy = pgtype.UUID{Bytes: admin.ID, Valid: true}
 	}
 	job, err := s.CreateJob(r.Context(), CreateJobInput{
-		Step:      req.Step,
-		EntityIDs: ids,
-		CreatedBy: createdBy,
+		Step:       req.Step,
+		EntityIDs:  ids,
+		SourceURLs: req.SourceURLs,
+		CreatedBy:  createdBy,
 	})
 	if err != nil {
 		if errors.Is(err, pipeline.ErrTopicNotApproved) {

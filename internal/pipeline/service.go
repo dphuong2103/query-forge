@@ -47,6 +47,7 @@ func (DraftAndQAJobArgs) InsertOpts() river.InsertOpts {
 
 type HandoffCreator interface {
 	CreateJobForTopic(ctx context.Context, step string, topicID uuid.UUID, createdBy pgtype.UUID) (sqlc.LlmHandoffJob, error)
+	CreateResearchJobForTopic(ctx context.Context, topicID uuid.UUID, sourceURLs []string, createdBy pgtype.UUID) (sqlc.LlmHandoffJob, error)
 }
 
 type Service struct {
@@ -442,6 +443,12 @@ func (s *Service) HandleRunResearch(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "invalid topic id")
 		return
 	}
+	var body struct {
+		SourceURLs []string `json:"source_urls"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}
 	if s.router.Override == nil && s.handoffCreator != nil {
 		if siteRow, sErr := s.queries.GetSiteBySlug(r.Context(), site.DefaultSiteSlug); sErr == nil {
 			modes := site.ParseLLMStepModes(siteRow.LlmStepModesJson)
@@ -450,7 +457,7 @@ func (s *Service) HandleRunResearch(w http.ResponseWriter, r *http.Request) {
 				if admin, ok := auth.FromContext(r.Context()); ok {
 					createdBy = pgtype.UUID{Bytes: admin.ID, Valid: true}
 				}
-				job, hErr := s.handoffCreator.CreateJobForTopic(r.Context(), "research", topicID, createdBy)
+				job, hErr := s.handoffCreator.CreateResearchJobForTopic(r.Context(), topicID, body.SourceURLs, createdBy)
 				if hErr != nil {
 					if errors.Is(hErr, ErrTopicNotApproved) {
 						writeJSONError(w, http.StatusConflict, hErr.Error())
