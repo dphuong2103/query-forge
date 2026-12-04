@@ -34,3 +34,17 @@ The system SHALL allow importing structured JSON QA evaluations produced via han
 #### Scenario: Valid QA handoff import records review without bypassing human approval
 - **WHEN** an administrator imports a passing JSON QA result for a `qa` handoff job
 - **THEN** the system inserts a `qa_reviews` record with `reviewer_type = 'handoff_ai'` and keeps the article in `reviewing` until a human reviewer completes the 4-item fact-check checklist
+
+### Requirement: In-article AI revision loop preserving media and human approval gate
+Administrators SHALL be able to submit editorial revision instructions inside `/admin/articles` (`POST /api/admin/articles/{id}/revise-ai`) with optional live web search. The system SHALL revise the draft in place using the configured CLI and `revision_prompt` (preserving `/uploads/` media and merging verified official references), auto-sync the editor, handle `insufficient_data` as `needs_attention`, and preserve the mandatory 4-item human checklist.
+
+#### Scenario: Editor prompts AI to revise an article in place
+- **WHEN** an authenticated administrator submits a revision instruction to `POST /api/admin/articles/{id}/revise-ai`
+- **THEN** the API returns HTTP `202` with a `cli_runs` record tied to `article_id`, updates the article row and increments `revision_count` upon valid completion, and keeps the article unapproved until the human checklist is confirmed
+
+### Requirement: Pluggable editorial image upload with automatic EXIF stripping and WebP conversion
+The editorial workspace (`/admin/articles`) SHALL support drag-and-drop, file picker, and clipboard paste (`Ctrl+V`/`Cmd+V`) image uploads via `POST /api/admin/media`, backed by `STORAGE_BACKEND=local` (default, served at `/uploads/*` including `HEAD`) or S3/Cloudflare R2 (`r2`/`s3`), automatically stripping EXIF metadata, converting images to WebP, and inserting cursor-positioned Markdown with `#WxH` dimension metadata rendered cleanly by `SafeMarkdown`.
+
+#### Scenario: Pasting a screenshot converts to WebP and inserts Markdown at cursor
+- **WHEN** an administrator pastes or uploads a PNG/JPEG screenshot in `/admin/articles`
+- **THEN** the server strips EXIF metadata, stores a WebP asset in `media_assets` and the active storage backend, and inserts `![alt](/uploads/...#WxH)` at the editor cursor

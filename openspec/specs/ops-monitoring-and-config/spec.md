@@ -33,3 +33,17 @@ QueryForge Studio SHALL provide a `/admin/handoff` workspace listing pending and
 #### Scenario: Admin downloads a prompt pack as Markdown
 - **WHEN** an authenticated administrator requests `GET /api/admin/handoff/jobs/{id}/download`
 - **THEN** the API responds with HTTP `200`, `Content-Type: text/markdown; charset=utf-8`, `Content-Disposition: attachment`, and the self-contained prompt pack containing the embedded `job_id`
+
+### Requirement: Always-up-to-date in-admin daily operations guide with CI drift enforcement
+QueryForge Studio SHALL serve a `force-dynamic` daily guide at `/admin/guide` displaying live queue counts, site guardrails, per-step AI modes, CLI readiness, and an auto-synced screen directory driven by `web/src/lib/admin-guide-data.ts`. `npm run lint` and CI SHALL run `web/scripts/check-admin-guide.mjs` and fail if any protected `/admin` route is missing from or stale in `ADMIN_NAV_GROUPS`.
+
+#### Scenario: Adding a new protected admin page without updating guide data fails lint
+- **WHEN** a new `page.tsx` is added under `web/src/app/admin/(protected)/` without registering its route, label, and purpose in `ADMIN_NAV_GROUPS`
+- **THEN** `node scripts/check-admin-guide.mjs` exits non-zero and blocks CI
+
+### Requirement: In-admin AI CLI login and Loop & Prompt Studio without SSH
+QueryForge Studio SHALL provide `/admin/cli` showing installed/authenticated status for built-in and custom CLIs, browser PTY login (`POST /api/admin/cli/providers/{id}/auth/start`) with extracted OAuth URLs, copyable Device Codes, and code-input submission without exposing a raw shell, masked token/JSON persistence in `CLI_HOME`, synced `SKILL.md` visibility, auto-run CLI settings, and live E2E Loop & Prompt configuration.
+
+#### Scenario: Admin starts Device/OAuth login from browser without SSH
+- **WHEN** an authenticated administrator clicks interactive login for an installed CLI provider at `/admin/cli`
+- **THEN** the API spawns only that provider's allowlisted login command in an isolated PTY, returns extracted OAuth URLs and Device Codes via `GET /api/admin/cli/auth-sessions/{sessionId}`, and persists resulting credentials in `CLI_HOME` upon exit `0`

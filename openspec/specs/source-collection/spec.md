@@ -34,3 +34,10 @@ Triggering collection for an active source SHALL enqueue a durable background jo
 #### Scenario: Admin triggers collection run
 - **WHEN** an authenticated administrator posts to `POST /api/admin/sources/{id}/collect`
 - **THEN** the API enqueues a durable collection job and returns HTTP `202` with the job identifier
+
+### Requirement: HTML entity normalization during ingestion and external doc fetching
+All discovery adapters (`stackexchange`, `github`, `youtube`, `dataforseo_vn`), `Service.IngestItem`, and `ai.SafeFetcher` (`ExtractPlainText`, `extractHTMLTitle`) SHALL decode HTML entities (including `&quot;`, `&amp;`, `&#39;`, `&lt;`, `&gt;`, `&nbsp;`, and double-encoded entities such as `&amp;quot;`) before persisting titles, questions, excerpts, or fetched page text.
+
+#### Scenario: Stack Exchange HTML-encoded title is stored as clean plain text
+- **WHEN** the Stack Exchange adapter ingests `"Using &quot;send as&quot; &amp; haven&#39;t fixed"`
+- **THEN** the persisted `raw_items.title`, `topics.original_question`, and `topics.canonical_query_vi` store `Using "send as" & haven't fixed` without raw HTML entities

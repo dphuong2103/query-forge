@@ -49,16 +49,37 @@ The AI provider layer SHALL support OpenAI, Anthropic, Gemini, and offline groun
 - **WHEN** an article is drafted for a cluster that already has published articles
 - **THEN** the draft populates `internal_links_json` with relevant published articles from the same cluster without fabricating unpublished URLs
 
-### Requirement: Dual-mode LLM execution with zero-API-key handoff default
-The LLM layer SHALL support `"handoff"` (default, zero LLM API key required) and `"api"` (optional, off by default, requires configured key and budget caps) configurable per step (`query_mapping`, `scoring_classifiers`, `research`, `draft`, `qa`), and SHALL NOT automate consumer subscription chat products.
+### Requirement: Flexible LLM execution modes (CLI runner, manual handoff, and optional direct API)
+The LLM layer SHALL support three modes without requiring paid API keys: (1) an in-admin CLI runner invoking allowlisted CLIs (`codex`, `claude`, `gemini`, `opencode`, `copilot`, `aider`, or validated custom binaries via direct argv without shell interpolation) authenticated in `CLI_HOME`; (2) manual Handoff Prompt Packs; and (3) optional direct provider API keys. When `auto_run_cli` is enabled, Research, Draft, and QA SHALL auto-start the authenticated default CLI.
 
 #### Scenario: System operates without any LLM API key configured
 - **WHEN** `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and `GEMINI_API_KEY` are all unset and an administrator triggers research or drafting for an approved topic in default `handoff` mode
-- **THEN** the system creates a pending `llm_handoff_jobs` record containing a complete Markdown Prompt Pack with embedded `job_id` and fetched official source URLs/excerpts without making any outbound LLM API request
+- **THEN** the system creates a pending `llm_handoff_jobs` record containing a complete Markdown Prompt Pack with embedded `job_id`, and automatically starts the authenticated default CLI if `auto_run_cli` is enabled (or leaves the job ready for manual copy/paste if no CLI is authenticated)
 
 #### Scenario: API mode fails cleanly when provider key is missing
 - **WHEN** a step is switched to `"api"` mode for a provider whose API key is not configured
-- **THEN** the system refuses the API execution with an actionable configuration error rather than silently invoking consumer tools or crashing
+- **THEN** the system refuses the API execution with an actionable configuration error rather than crashing
+
+### Requirement: Autonomous live web research skill, official source verification, and synced SKILL.md files
+The system SHALL sync reusable `SKILL.md` files (`technical-research`, `vi-editorial-draft`) into `$CLI_HOME/.{codex,claude,gemini}/skills/` and enable live web search on supported CLIs. During `research` import, the system SHALL accept AI-discovered primary official URLs, reject invalid/SSRF URLs and forum/social domains (`reddit.com`, `quora.com`, `facebook.com`, `medium.com`, `youtube.com`, etc.), enrich sources via `SafeFetcher`, and enforce them as the draft citation allowlist.
+
+#### Scenario: AI-discovered official sources pass while forum/social URLs are rejected
+- **WHEN** a `research` result cites `https://datatracker.ietf.org/doc/html/rfc7208` and `https://support.google.com/a/answer/10684623` in `sources` and `claims`
+- **THEN** validation succeeds, both sources are persisted into `research_reports.sources_json`, and a separate submission citing `https://www.reddit.com/...` is rejected with a validation error
+
+### Requirement: Structured insufficient-data escalation protocol
+Research, Draft, QA, and Revision prompts SHALL instruct the LLM never to fabricate facts when official sources or context are insufficient, and instead return `"status": "insufficient_data"` (or `"blocked"`) with `"reason"` and `"suggested_action"`. Validators SHALL surface `NeedsAttentionError`, mark the CLI or E2E run `needs_attention`, and display an amber alert in the admin UI.
+
+#### Scenario: AI returns insufficient_data during research or drafting
+- **WHEN** an LLM returns JSON containing `"status": "insufficient_data"`, `"reason"`, and `"suggested_action"`
+- **THEN** validation returns `NeedsAttentionError`, halts any active E2E pipeline cleanly at `needs_attention`, records the reason, and surfaces an amber alert to the administrator
+
+### Requirement: Configurable 1-click E2E pipeline and in-article AI revision loop
+Administrators SHALL be able to configure E2E stage toggles, auto-revise retries, and editable stage prompts (`research_prompt`, `draft_prompt`, `qa_prompt`, `revision_prompt`) via `GET/PATCH /api/admin/cli/loop-config`, and launch a 1-click E2E run via `POST /api/admin/topics/{id}/run-e2e` chaining Approve → Research → Draft → QA (→ optional Auto-Revise) while enforcing YMYL safety and halting cleanly on `insufficient_data`.
+
+#### Scenario: Administrator triggers 1-click E2E loop for a discovered topic
+- **WHEN** an administrator clicks E2E run on a non-YMYL `discovered` topic while `auto_approve_topic`, `run_research`, `run_draft`, and `run_qa` are enabled
+- **THEN** the system creates an `e2e_runs` record, sequentially approves the topic, runs live web research, drafts the Vietnamese article, runs QA, persists live stage progress/logs, and links directly to `/admin/articles?article={id}` upon completion
 
 ### Requirement: Strict import validation for handoff prompt pack results
 `POST /api/admin/handoff/jobs/{id}/import` SHALL validate the fixed output format (JSON for `query_mapping`, `scoring_classifiers`, `research`, `qa`; YAML front-matter + Markdown + `## Claims-to-Sources` table for `draft`), exact `job_id` match, and source URL allowlist, rejecting invalid payloads with HTTP `422`.

@@ -49,3 +49,10 @@ The system SHALL support grouping up to `N` topics (configurable batch size, def
 #### Scenario: Batch scoring classifier handoff updates multiple topics with AI Est provenance
 - **WHEN** an administrator creates a `scoring_classifiers` handoff job containing 5 topics and imports a valid JSON array matching the `job_id` and all topic IDs
 - **THEN** the system updates each topic's AI-estimated scoring breakdown items while keeping their provenance labeled `[AI Est]`, recalculates each topic's total score and routing bucket, and marks the handoff job `imported`
+
+### Requirement: Accurate SEO-analyzed funnel accounting across topic lifecycle
+`CountPipelineFunnel` SHALL count every topic in the site that has a persisted `seo_analyses` record (or status `analyzed`) in `analyzed_count`, so approving an analyzed topic does not decrement `Đã phân tích SEO` on `/admin/topics`.
+
+#### Scenario: Approving an analyzed topic preserves analyzed funnel count
+- **WHEN** a topic with an `seo_analyses` record transitions from `analyzed` to `approved`
+- **THEN** `CountPipelineFunnel` continues to include that topic in `analyzed_count` while incrementing `approved_count`
