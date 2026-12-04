@@ -81,7 +81,7 @@ func TestBuildExecArgsInjectsModelAndPlaceholders(t *testing.T) {
 	codex := BuiltinProviders()[0]
 	args := buildExecArgs(codex, "hello", "/tmp/p.md", "/tmp/o.txt", "o3")
 	joined := strings.Join(args, " ")
-	if !strings.Contains(joined, "exec -m o3") || !strings.Contains(joined, "--search") || !strings.Contains(joined, "/tmp/o.txt") {
+	if !strings.Contains(joined, "exec -m o3") || !strings.Contains(joined, `web_search="live"`) || !strings.Contains(joined, "/tmp/o.txt") {
 		t.Fatalf("unexpected codex args: %v", args)
 	}
 

@@ -68,7 +68,7 @@ func BuiltinProviders() []ProviderSpec {
 			Enabled:         true,
 			DefaultModel:    "",
 			ModelFlag:       "-m",
-			ExecArgs:        []string{"exec", "--search", "--sandbox", "read-only", "--skip-git-repo-check", "--output-last-message", "{output_file}", "-"},
+			ExecArgs:        []string{"exec", "-c", `web_search="live"`, "--sandbox", "read-only", "--skip-git-repo-check", "--output-last-message", "{output_file}", "-"},
 			LoginArgs:       []string{"login", "--device-auth"},
 			StdinPrompt:     true,
 			OutputMode:      "file",
