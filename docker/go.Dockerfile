@@ -30,6 +30,7 @@ COPY --from=builder /out/migrate /app/migrate
 COPY --from=builder /out/seed /app/seed
 COPY --from=builder /out/handoff /app/handoff
 COPY --from=builder /src/migrations /app/migrations
+COPY --from=builder /src/skills /app/skills
 ENV CLI_HOME=/app/data/cli-auth
 USER appuser
 EXPOSE 8080

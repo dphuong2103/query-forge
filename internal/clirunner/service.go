@@ -35,6 +35,11 @@ type HandoffImporter interface {
 	ImportResult(ctx context.Context, jobID uuid.UUID, pastedOutput string, importedBy pgtype.UUID) (handoff.ImportResult, error)
 }
 
+type CLISettings struct {
+	AutoRunCLI         bool   `json:"auto_run_cli"`
+	DefaultCLIProvider string `json:"default_cli_provider"`
+}
+
 type CLIRun struct {
 	ID             uuid.UUID  `json:"id"`
 	HandoffJobID   uuid.UUID  `json:"handoff_job_id"`
@@ -81,6 +86,77 @@ func NewService(pool *pgxpool.Pool, importer HandoffImporter, cliHome string, lo
 		runSem:     make(chan struct{}, 1), // max 1 concurrent CLI process to keep VPS CPU/RAM safe
 		activeRuns: make(map[uuid.UUID]context.CancelFunc),
 	}
+}
+
+func (s *Service) GetSettings(ctx context.Context) CLISettings {
+	cfg := CLISettings{AutoRunCLI: true, DefaultCLIProvider: ""}
+	if s.pool == nil {
+		return cfg
+	}
+	_ = s.pool.QueryRow(ctx, `
+		SELECT auto_run_cli, default_cli_provider FROM cli_settings WHERE id = 1
+	`).Scan(&cfg.AutoRunCLI, &cfg.DefaultCLIProvider)
+	return cfg
+}
+
+func (s *Service) UpdateSettings(ctx context.Context, autoRun bool, defaultProvider string) (CLISettings, error) {
+	defaultProvider = strings.ToLower(strings.TrimSpace(defaultProvider))
+	if defaultProvider != "" {
+		if _, err := s.GetProvider(ctx, defaultProvider); err != nil {
+			return CLISettings{}, err
+		}
+	}
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO cli_settings (id, auto_run_cli, default_cli_provider, updated_at)
+		VALUES (1, $1, $2, NOW())
+		ON CONFLICT (id) DO UPDATE SET
+			auto_run_cli = EXCLUDED.auto_run_cli,
+			default_cli_provider = EXCLUDED.default_cli_provider,
+			updated_at = NOW()
+	`, autoRun, defaultProvider)
+	if err != nil {
+		return CLISettings{}, err
+	}
+	return CLISettings{AutoRunCLI: autoRun, DefaultCLIProvider: defaultProvider}, nil
+}
+
+// AutoStartForJob starts a CLI run automatically when auto_run_cli is enabled
+// and at least one installed + authenticated CLI is ready. Returns (nil, nil)
+// if disabled or no authenticated CLI is available so manual Handoff still works.
+func (s *Service) AutoStartForJob(ctx context.Context, handoffJobID uuid.UUID, createdBy pgtype.UUID) (any, error) {
+	cfg := s.GetSettings(ctx)
+	if !cfg.AutoRunCLI {
+		return nil, nil
+	}
+	views, err := s.ListProviders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	chosenID := ""
+	if cfg.DefaultCLIProvider != "" {
+		for _, v := range views {
+			if v.ID == cfg.DefaultCLIProvider && v.Enabled && v.Installed && v.Authenticated {
+				chosenID = v.ID
+				break
+			}
+		}
+	}
+	if chosenID == "" {
+		for _, v := range views {
+			if v.Enabled && v.Installed && v.Authenticated {
+				chosenID = v.ID
+				break
+			}
+		}
+	}
+	if chosenID == "" {
+		return nil, nil
+	}
+	run, err := s.StartRun(ctx, handoffJobID, chosenID, "", createdBy)
+	if err != nil {
+		return nil, err
+	}
+	return &run, nil
 }
 
 func (s *Service) ListProviders(ctx context.Context) ([]ProviderStatusView, error) {
@@ -555,6 +631,13 @@ func (s *Service) executeRun(
 
 	res, err := s.importer.ImportResult(importCtx, handoffJobID, finalOutput, createdBy)
 	if err != nil {
+		var naErr *handoff.NeedsAttentionError
+		if errors.As(err, &naErr) {
+			msg := naErr.Error()
+			logSink.WriteString("⚠️ " + msg + "\n")
+			s.markRunFailed(runID, "needs_attention", msg, logSink.String(), finalOutput)
+			return
+		}
 		msg := fmt.Sprintf("CLI đã sinh xong kết quả nhưng kiểm tra định dạng Handoff thất bại: %v", err)
 		logSink.WriteString("✖ " + msg + "\n")
 		s.markRunFailed(runID, "failed", msg, logSink.String(), finalOutput)
@@ -700,7 +783,30 @@ func (s *Service) HandleListProviders(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"providers": views})
+	absHome, _ := EnsureCLIHome(s.cliHome)
+	skills := SyncInstalledSkills(absHome)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"providers":        views,
+		"settings":         s.GetSettings(r.Context()),
+		"installed_skills": skills,
+	})
+}
+
+func (s *Service) HandleUpdateSettings(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		AutoRunCLI         bool   `json:"auto_run_cli"`
+		DefaultCLIProvider string `json:"default_cli_provider"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "JSON không hợp lệ"})
+		return
+	}
+	updated, err := s.UpdateSettings(r.Context(), body.AutoRunCLI, body.DefaultCLIProvider)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"settings": updated})
 }
 
 func (s *Service) HandleUpsertProvider(w http.ResponseWriter, r *http.Request) {

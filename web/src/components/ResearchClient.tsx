@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useState } from "react";
 import WorkflowGuideStrip from "@/components/WorkflowGuideStrip";
-import InlineCLIRunner from "@/components/InlineCLIRunner";
+import InlineCLIRunner, {
+  type InlineCLIRunRow,
+} from "@/components/InlineCLIRunner";
 
 export interface ResearchReportRow {
   id: string;
@@ -34,6 +36,7 @@ export default function ResearchClient({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [draftJobId, setDraftJobId] = useState<string | null>(null);
+  const [draftRun, setDraftRun] = useState<InlineCLIRunRow | null>(null);
 
   const selected = reports.find((r) => r.id === selectedId) || reports[0] || null;
 
@@ -49,6 +52,7 @@ export default function ResearchClient({
         error?: string;
         mode?: string;
         handoff_job?: { id: string };
+        cli_run?: InlineCLIRunRow;
         article?: { status: string };
       };
       if (!res.ok) {
@@ -57,8 +61,11 @@ export default function ResearchClient({
       }
       if (data.mode === "handoff" && data.handoff_job) {
         setDraftJobId(data.handoff_job.id);
+        setDraftRun(data.cli_run || null);
         setNotice(
-          "Đã tạo gói viết bản nháp tiếng Việt. Nhấn «Chạy ngay bằng AI CLI» bên dưới để AI viết bài tự động."
+          data.cli_run
+            ? `Đã tự động chạy ${data.cli_run.command_summary} để viết bản nháp tiếng Việt — xem tiến trình bên dưới.`
+            : "Đã tạo gói viết bản nháp tiếng Việt. Nhấn «Chạy ngay bằng AI CLI» bên dưới để AI viết bài tự động."
         );
         return;
       }
@@ -115,6 +122,7 @@ export default function ResearchClient({
                     onClick={() => {
                       setSelectedId(r.id);
                       setDraftJobId(null);
+                      setDraftRun(null);
                     }}
                     className={`p-3 cursor-pointer text-xs flex flex-col gap-1 ${
                       selected?.id === r.id ? "bg-primary-container" : "hover:bg-light-admin-surface"
@@ -180,6 +188,7 @@ export default function ResearchClient({
                 {draftJobId && (
                   <InlineCLIRunner
                     handoffJobId={draftJobId}
+                    initialRun={draftRun}
                     title="Chạy AI viết bản nháp tiếng Việt từ báo cáo nghiên cứu"
                     nextStepHref="/admin/articles"
                     nextStepLabel="Mở Bài viết & Duyệt"

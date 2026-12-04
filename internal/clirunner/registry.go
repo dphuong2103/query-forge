@@ -181,7 +181,8 @@ func CLIHomeDir() string {
 	return filepath.Join(".", "data", "cli-auth")
 }
 
-// EnsureCLIHome creates the CLI home directory tree with restricted 0700 perms.
+// EnsureCLIHome creates the CLI home directory tree with restricted 0700 perms
+// and syncs QueryForge's reusable SKILL.md files into Codex/Claude/Gemini skill folders.
 func EnsureCLIHome(cliHome string) (string, error) {
 	abs, err := filepath.Abs(cliHome)
 	if err != nil {
@@ -193,7 +194,82 @@ func EnsureCLIHome(cliHome string) (string, error) {
 			return "", fmt.Errorf("create cli home dir %s: %w", p, err)
 		}
 	}
+	SyncInstalledSkills(abs)
 	return abs, nil
+}
+
+type InstalledSkillInfo struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Targets     []string `json:"targets"`
+}
+
+func findSkillsSourceDir() string {
+	for _, candidate := range []string{"./skills", "/app/skills"} {
+		if st, err := os.Stat(candidate); err == nil && st.IsDir() {
+			return candidate
+		}
+	}
+	return ""
+}
+
+// SyncInstalledSkills copies repo SKILL.md files into .codex/skills, .claude/skills,
+// and .gemini/skills inside CLI_HOME so all installed AI CLIs discover them automatically.
+func SyncInstalledSkills(absCLIHome string) []InstalledSkillInfo {
+	srcDir := findSkillsSourceDir()
+	if srcDir == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(srcDir)
+	if err != nil {
+		return nil
+	}
+	targetRoots := []struct {
+		label string
+		rel   string
+	}{
+		{"codex", ".codex/skills"},
+		{"claude", ".claude/skills"},
+		{"gemini", ".gemini/skills"},
+	}
+
+	var skills []InstalledSkillInfo
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		skillFile := filepath.Join(srcDir, e.Name(), "SKILL.md")
+		data, err := os.ReadFile(skillFile)
+		if err != nil {
+			continue
+		}
+		desc := extractSkillDescription(string(data))
+		installedTargets := make([]string, 0, len(targetRoots))
+		for _, tr := range targetRoots {
+			destDir := filepath.Join(absCLIHome, tr.rel, e.Name())
+			if err := os.MkdirAll(destDir, 0o700); err == nil {
+				if err := os.WriteFile(filepath.Join(destDir, "SKILL.md"), data, 0o600); err == nil {
+					installedTargets = append(installedTargets, tr.label)
+				}
+			}
+		}
+		skills = append(skills, InstalledSkillInfo{
+			Name:        e.Name(),
+			Description: desc,
+			Targets:     installedTargets,
+		})
+	}
+	return skills
+}
+
+func extractSkillDescription(md string) string {
+	for _, line := range strings.Split(md, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(strings.ToLower(trimmed), "description:") {
+			return strings.Trim(strings.TrimSpace(trimmed[len("description:"):]), `"'`)
+		}
+	}
+	return ""
 }
 
 // BuildCLIEnv creates the isolated environment variables for CLI auth/exec.

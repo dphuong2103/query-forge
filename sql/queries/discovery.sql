@@ -234,7 +234,7 @@ WHERE site_id = $1
 -- name: CountPipelineFunnel :one
 SELECT
     (SELECT COUNT(*) FROM raw_items r WHERE r.site_id = sqlc.arg(site_id))::bigint AS collected_count,
-    (SELECT COUNT(*) FROM topics t WHERE t.site_id = sqlc.arg(site_id) AND t.status = 'analyzed')::bigint AS analyzed_count,
+    (SELECT COUNT(*) FROM topics t WHERE t.site_id = sqlc.arg(site_id) AND (t.status = 'analyzed' OR EXISTS (SELECT 1 FROM seo_analyses sa WHERE sa.topic_id = t.id)))::bigint AS analyzed_count,
     (SELECT COUNT(*) FROM topics t WHERE t.site_id = sqlc.arg(site_id) AND t.status = 'approved')::bigint AS approved_count,
     (SELECT COUNT(*) FROM topics t WHERE t.site_id = sqlc.arg(site_id) AND t.status = 'rejected')::bigint AS rejected_count;
 

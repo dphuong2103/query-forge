@@ -174,6 +174,7 @@ func NewRouter(deps Dependencies) http.Handler {
 				}
 				if deps.CLIRunnerService != nil {
 					protected.Get("/cli/providers", deps.CLIRunnerService.HandleListProviders)
+					protected.Patch("/cli/settings", deps.CLIRunnerService.HandleUpdateSettings)
 					protected.Post("/cli/providers", deps.CLIRunnerService.HandleUpsertProvider)
 					protected.Delete("/cli/providers/{id}", deps.CLIRunnerService.HandleDeleteProvider)
 					protected.Post("/cli/providers/{id}/credentials", deps.CLIRunnerService.HandleSaveCredentials)

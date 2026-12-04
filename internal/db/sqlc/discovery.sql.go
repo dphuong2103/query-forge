@@ -35,7 +35,7 @@ func (q *Queries) CopyTopicSources(ctx context.Context, arg CopyTopicSourcesPara
 const countPipelineFunnel = `-- name: CountPipelineFunnel :one
 SELECT
     (SELECT COUNT(*) FROM raw_items r WHERE r.site_id = $1)::bigint AS collected_count,
-    (SELECT COUNT(*) FROM topics t WHERE t.site_id = $1 AND t.status = 'analyzed')::bigint AS analyzed_count,
+    (SELECT COUNT(*) FROM topics t WHERE t.site_id = $1 AND (t.status = 'analyzed' OR EXISTS (SELECT 1 FROM seo_analyses sa WHERE sa.topic_id = t.id)))::bigint AS analyzed_count,
     (SELECT COUNT(*) FROM topics t WHERE t.site_id = $1 AND t.status = 'approved')::bigint AS approved_count,
     (SELECT COUNT(*) FROM topics t WHERE t.site_id = $1 AND t.status = 'rejected')::bigint AS rejected_count
 `

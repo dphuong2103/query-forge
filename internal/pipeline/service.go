@@ -50,6 +50,10 @@ type HandoffCreator interface {
 	CreateResearchJobForTopic(ctx context.Context, topicID uuid.UUID, sourceURLs []string, createdBy pgtype.UUID) (sqlc.LlmHandoffJob, error)
 }
 
+type AutoCLIRunner interface {
+	AutoStartForJob(ctx context.Context, handoffJobID uuid.UUID, createdBy pgtype.UUID) (any, error)
+}
+
 type Service struct {
 	pool           *pgxpool.Pool
 	queries        *sqlc.Queries
@@ -57,11 +61,16 @@ type Service struct {
 	fetcher        *ai.SafeFetcher
 	router         *ai.ProviderRouter
 	handoffCreator HandoffCreator
+	autoCLIRunner  AutoCLIRunner
 	logger         *slog.Logger
 }
 
 func (s *Service) SetHandoffCreator(hc HandoffCreator) {
 	s.handoffCreator = hc
+}
+
+func (s *Service) SetAutoCLIRunner(r AutoCLIRunner) {
+	s.autoCLIRunner = r
 }
 
 func NewService(pool *pgxpool.Pool, queries *sqlc.Queries, riverClient *river.Client[pgx.Tx], fetcher *ai.SafeFetcher, provider ai.Provider, logger *slog.Logger) *Service {
@@ -466,7 +475,13 @@ func (s *Service) HandleRunResearch(w http.ResponseWriter, r *http.Request) {
 					writeJSONError(w, http.StatusBadRequest, hErr.Error())
 					return
 				}
-				writeJSON(w, http.StatusCreated, map[string]any{"mode": "handoff", "handoff_job": job})
+				resp := map[string]any{"mode": "handoff", "handoff_job": job}
+				if s.autoCLIRunner != nil {
+					if run, aErr := s.autoCLIRunner.AutoStartForJob(r.Context(), job.ID, createdBy); aErr == nil && run != nil {
+						resp["cli_run"] = run
+					}
+				}
+				writeJSON(w, http.StatusCreated, resp)
 				return
 			}
 		}
@@ -506,7 +521,13 @@ func (s *Service) HandleRunDraft(w http.ResponseWriter, r *http.Request) {
 					writeJSONError(w, http.StatusBadRequest, hErr.Error())
 					return
 				}
-				writeJSON(w, http.StatusCreated, map[string]any{"mode": "handoff", "handoff_job": job})
+				resp := map[string]any{"mode": "handoff", "handoff_job": job}
+				if s.autoCLIRunner != nil {
+					if run, aErr := s.autoCLIRunner.AutoStartForJob(r.Context(), job.ID, createdBy); aErr == nil && run != nil {
+						resp["cli_run"] = run
+					}
+				}
+				writeJSON(w, http.StatusCreated, resp)
 				return
 			}
 		}

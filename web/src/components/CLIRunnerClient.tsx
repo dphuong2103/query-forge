@@ -30,6 +30,17 @@ export interface CLIProviderView {
   supports_pty_auth: boolean;
 }
 
+export interface CLISettingsView {
+  auto_run_cli: boolean;
+  default_cli_provider: string;
+}
+
+export interface InstalledSkillView {
+  name: string;
+  description: string;
+  targets: string[];
+}
+
 interface AuthSessionView {
   id: string;
   provider_id: string;
@@ -45,11 +56,23 @@ interface AuthSessionView {
 
 export default function CLIRunnerClient({
   initialProviders,
+  initialSettings = { auto_run_cli: true, default_cli_provider: "" },
+  initialSkills = [],
 }: {
   initialProviders: CLIProviderView[];
+  initialSettings?: CLISettingsView;
+  initialSkills?: InstalledSkillView[];
 }) {
   const [providers, setProviders] =
     useState<CLIProviderView[]>(initialProviders);
+  const [autoRunCLI, setAutoRunCLI] = useState<boolean>(
+    initialSettings.auto_run_cli
+  );
+  const [defaultCLI, setDefaultCLI] = useState<string>(
+    initialSettings.default_cli_provider || ""
+  );
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [skills, setSkills] = useState<InstalledSkillView[]>(initialSkills);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -83,10 +106,50 @@ export default function CLIRunnerClient({
   const refreshProviders = useCallback(async () => {
     const res = await fetch("/api/admin/cli/providers", { cache: "no-store" });
     if (res.ok) {
-      const data = (await res.json()) as { providers?: CLIProviderView[] };
+      const data = (await res.json()) as {
+        providers?: CLIProviderView[];
+        settings?: CLISettingsView;
+        installed_skills?: InstalledSkillView[];
+      };
       setProviders(data.providers || []);
+      if (data.settings) {
+        setAutoRunCLI(data.settings.auto_run_cli);
+        setDefaultCLI(data.settings.default_cli_provider || "");
+      }
+      if (data.installed_skills) {
+        setSkills(data.installed_skills);
+      }
     }
   }, []);
+
+  async function saveAutoRunSettings(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    setSavingSettings(true);
+    try {
+      const res = await fetch("/api/admin/cli/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          auto_run_cli: autoRunCLI,
+          default_cli_provider: defaultCLI,
+        }),
+      });
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setError(d.error || "Không thể lưu thiết lập tự động chạy CLI");
+        return;
+      }
+      setNotice(
+        autoRunCLI
+          ? "Đã BẬT tự động chạy AI CLI mặc định cho Nghiên cứu, Viết bài và QA (không cần bước Handoff thủ công)."
+          : "Đã TẮT tự động chạy AI CLI — bạn sẽ nhấn chạy thủ công cho từng job."
+      );
+    } finally {
+      setSavingSettings(false);
+    }
+  }
 
   // Poll active PTY auth session every 1.5s until it completes
   useEffect(() => {
@@ -371,6 +434,80 @@ export default function CLIRunnerClient({
           kết quả đã đăng ký (không mở shell tự do), và tự động nhập kết quả vào
           Handoff ngay khi tiến trình CLI kết thúc.
         </div>
+
+        {/* Auto-run CLI Settings + Synced Skills */}
+        <section className="bg-light-surface-card border border-light-admin-border rounded-lg p-gutter-md flex flex-col gap-3 text-xs">
+          <form
+            onSubmit={saveAutoRunSettings}
+            className="flex flex-wrap items-center justify-between gap-3"
+          >
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoRunCLI}
+                onChange={(e) => setAutoRunCLI(e.target.checked)}
+                className="rounded border-light-admin-border text-primary"
+              />
+              <span>
+                <strong>Tự động chạy AI CLI ngay</strong> khi nhấn Nghiên cứu,
+                Viết bản nháp hoặc QA (bỏ qua bước bấm Handoff thủ công)
+              </span>
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={defaultCLI}
+                onChange={(e) => setDefaultCLI(e.target.value)}
+                className="rounded border border-light-admin-border bg-light-admin-surface px-2.5 py-1.5 text-xs"
+              >
+                <option value="">
+                  Tự chọn CLI đã đăng nhập đầu tiên (Mặc định)
+                </option>
+                {providers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.display_name}
+                    {p.authenticated ? " ✓" : " (chưa đăng nhập)"}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="px-3 py-1.5 rounded bg-primary text-on-primary font-semibold disabled:opacity-50"
+              >
+                {savingSettings ? "Đang lưu..." : "Lưu thiết lập"}
+              </button>
+            </div>
+          </form>
+
+          {skills.length > 0 && (
+            <div className="border-t border-light-admin-border pt-2.5 flex flex-col gap-1.5">
+              <div className="font-semibold text-[11px] uppercase tracking-wider text-light-admin-on-surface-variant">
+                Skills đã cài &amp; đồng bộ vào Codex / Claude / Gemini (
+                {skills.length})
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {skills.map((sk) => (
+                  <div
+                    key={sk.name}
+                    className="rounded border border-light-admin-border bg-light-admin-surface px-2.5 py-1.5 flex flex-col gap-0.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-code font-semibold text-primary">
+                        {sk.name}
+                      </span>
+                      <span className="font-code text-[10px] text-light-admin-on-surface-variant">
+                        {sk.targets.join(" · ")}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-light-admin-on-surface-variant">
+                      {sk.description}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
 
         {notice && (
           <div className="rounded border border-success bg-success-container px-4 py-2 text-xs text-on-success-container">

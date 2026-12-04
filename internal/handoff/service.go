@@ -25,12 +25,21 @@ import (
 	"github.com/orca/query-forge/internal/site"
 )
 
+type AutoCLIRunner interface {
+	AutoStartForJob(ctx context.Context, handoffJobID uuid.UUID, createdBy pgtype.UUID) (any, error)
+}
+
 type Service struct {
-	pool    *pgxpool.Pool
-	queries *sqlc.Queries
-	fetcher *ai.SafeFetcher
-	router  *ai.ProviderRouter
-	logger  *slog.Logger
+	pool          *pgxpool.Pool
+	queries       *sqlc.Queries
+	fetcher       *ai.SafeFetcher
+	router        *ai.ProviderRouter
+	autoCLIRunner AutoCLIRunner
+	logger        *slog.Logger
+}
+
+func (s *Service) SetAutoCLIRunner(r AutoCLIRunner) {
+	s.autoCLIRunner = r
 }
 
 func NewService(pool *pgxpool.Pool, queries *sqlc.Queries, fetcher *ai.SafeFetcher, router *ai.ProviderRouter, logger *slog.Logger) *Service {
@@ -397,8 +406,16 @@ func (s *Service) ImportResult(ctx context.Context, jobID uuid.UUID, pastedOutpu
 
 	recordValidationErr := func(vErr error) (ImportResult, error) {
 		var ve *ValidationError
+		var na *NeedsAttentionError
 		if errors.As(vErr, &ve) {
 			errBytes, _ := json.Marshal(ve.Errors)
+			_, _ = s.queries.RecordHandoffValidationFailure(ctx, sqlc.RecordHandoffValidationFailureParams{
+				ID:                   job.ID,
+				PastedOutput:         pastedOutput,
+				ValidationErrorsJson: errBytes,
+			})
+		} else if errors.As(vErr, &na) {
+			errBytes, _ := json.Marshal([]string{na.Error()})
 			_, _ = s.queries.RecordHandoffValidationFailure(ctx, sqlc.RecordHandoffValidationFailureParams{
 				ID:                   job.ID,
 				PastedOutput:         pastedOutput,
@@ -852,6 +869,7 @@ type createHandoffJobRequest struct {
 	Step       string   `json:"step"`
 	EntityIDs  []string `json:"entity_ids"`
 	SourceURLs []string `json:"source_urls"`
+	AutoRun    bool     `json:"auto_run"`
 }
 
 func (s *Service) HandleCreateJob(w http.ResponseWriter, r *http.Request) {
@@ -887,7 +905,13 @@ func (s *Service) HandleCreateJob(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"job": job})
+	resp := map[string]any{"job": job}
+	if req.AutoRun && s.autoCLIRunner != nil {
+		if run, aErr := s.autoCLIRunner.AutoStartForJob(r.Context(), job.ID, createdBy); aErr == nil && run != nil {
+			resp["cli_run"] = run
+		}
+	}
+	writeJSON(w, http.StatusCreated, resp)
 }
 
 func (s *Service) HandleGetJob(w http.ResponseWriter, r *http.Request) {

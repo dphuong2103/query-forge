@@ -10,7 +10,14 @@ interface CLIRunRow {
   handoff_job_id: string;
   provider_id: string;
   model_used: string;
-  status: "queued" | "running" | "importing" | "completed" | "failed" | "canceled";
+  status:
+    | "queued"
+    | "running"
+    | "importing"
+    | "completed"
+    | "needs_attention"
+    | "failed"
+    | "canceled";
   command_summary: string;
   log_output: string;
   raw_output: string;
@@ -230,6 +237,11 @@ export default function HandoffClient({
       if (d.run.status === "completed") {
         setNotice(
           `CLI (${d.run.provider_id}) đã chạy xong và tự động nhập kết quả vào hệ thống!`
+        );
+        await refreshJobs(d.run.handoff_job_id);
+      } else if (d.run.status === "needs_attention") {
+        setError(
+          `⚠️ AI báo thiếu dữ liệu: ${d.run.error_message || "Cần admin bổ sung thông tin."}`
         );
         await refreshJobs(d.run.handoff_job_id);
       } else if (d.run.status === "failed") {

@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { ClusterRecord } from "@/lib/api";
 import WorkflowGuideStrip from "@/components/WorkflowGuideStrip";
-import InlineCLIRunner from "@/components/InlineCLIRunner";
+import InlineCLIRunner, {
+  type InlineCLIRunRow,
+} from "@/components/InlineCLIRunner";
 
 interface GateResult {
   passed: boolean;
@@ -104,6 +106,7 @@ export default function TopicsClient({
   const [error, setError] = useState<string | null>(null);
   const [researchSourceURLs, setResearchSourceURLs] = useState("");
   const [researchJobId, setResearchJobId] = useState<string | null>(null);
+  const [researchRun, setResearchRun] = useState<InlineCLIRunRow | null>(null);
   const [startingResearch, setStartingResearch] = useState(false);
 
   const filtered = useMemo(() => {
@@ -139,6 +142,7 @@ export default function TopicsClient({
     setSelectedId(t.id);
     setEditQuery(t.canonical_query_vi);
     setResearchJobId(null);
+    setResearchRun(null);
     setEditClusterId(t.cluster_id);
     setRejectReason("");
     setMergeTargetId("");
@@ -649,6 +653,7 @@ export default function TopicsClient({
                               error?: string;
                               mode?: string;
                               handoff_job?: { id: string };
+                              cli_run?: InlineCLIRunRow;
                             };
                             if (!r.ok) {
                               setError(d.error || "Không thể chạy Nghiên cứu");
@@ -656,8 +661,11 @@ export default function TopicsClient({
                             }
                             if (d.mode === "handoff" && d.handoff_job) {
                               setResearchJobId(d.handoff_job.id);
+                              setResearchRun(d.cli_run || null);
                               setNotice(
-                                "Đã tạo gói Nghiên cứu (kèm Research Skill tự tìm tài liệu chính thức). Nhấn «Chạy ngay bằng AI CLI» bên dưới."
+                                d.cli_run
+                                  ? `Đã tự động chạy ${d.cli_run.command_summary} để tìm tài liệu chính thức — xem tiến trình bên dưới.`
+                                  : "Đã tạo gói Nghiên cứu (kèm Research Skill tự tìm tài liệu chính thức). Nhấn «Chạy ngay bằng AI CLI» bên dưới."
                               );
                               return;
                             }
@@ -689,6 +697,7 @@ export default function TopicsClient({
                       {researchJobId && (
                         <InlineCLIRunner
                           handoffJobId={researchJobId}
+                          initialRun={researchRun}
                           title="Chạy AI tự tìm kiếm web & lập báo cáo nghiên cứu"
                           nextStepHref="/admin/research"
                           nextStepLabel="Mở Báo cáo nghiên cứu"

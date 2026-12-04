@@ -204,10 +204,14 @@ func BuildResearchPack(jobID, topicID uuid.UUID, topicVI, clusterSlug, systemPro
 		}
 	}
 
-	b.WriteString("## Định dạng đầu ra BẮT BUỘC (CHỈ TRẢ VỀ JSON HỢP LỆ)\n\n```json\n")
+	b.WriteString("## Định dạng đầu ra BẮT BUỘC (CHỈ TRẢ VỀ JSON HỢP LỆ)\n\n")
+	b.WriteString("**Lưu ý trung thực:** Nếu sau khi tìm web vẫn **không đủ tài liệu chính thức đáng tin cậy** hoặc chủ đề quá mơ hồ/lỗi thời để kết luận chính xác, KHÔNG được bịa đặt — hãy trả về `\"status\": \"insufficient_data\"` (hoặc `\"blocked\"`) kèm `\"reason\"` và `\"suggested_action\"` để hệ thống báo cho admin.\n\n```json\n")
 	fmt.Fprintf(&b, `{
   "job_id": "%s",
   "topic_id": "%s",
+  "status": "ok",
+  "reason": "",
+  "suggested_action": "",
   "summary": "Tóm tắt súc tích bằng tiếng Việt câu trả lời cốt lõi dựa trên các tài liệu chính thức vừa tìm được.",
   "sources": [
     {
@@ -277,6 +281,7 @@ func BuildDraftPack(jobID uuid.UUID, systemPrompt string, ctx DraftContext) stri
 	b.WriteString("- [ ] Mọi URL trong bảng `## Claims-to-Sources` đều nằm chính xác trong danh sách URL ở trên.\n\n")
 
 	b.WriteString("## Định dạng đầu ra BẮT BUỘC (Markdown có YAML front-matter + bảng `## Claims-to-Sources`)\n\n")
+	b.WriteString("**Lưu ý trung thực:** Nếu báo cáo nghiên cứu trên **chưa đủ dữ liệu kỹ thuật** để viết một bài hướng dẫn chính xác, KHÔNG bịa thêm kiến thức ngoài nguồn — hãy trả về JSON `{\"job_id\":\"" + jobID.String() + "\",\"topic_id\":\"" + ctx.TopicID.String() + "\",\"status\":\"insufficient_data\",\"reason\":\"Nêu rõ thiếu dữ liệu gì\",\"suggested_action\":\"Gợi ý cho admin\"}`.\n\n")
 	b.WriteString("````markdown\n")
 	fmt.Fprintf(&b, `---
 job_id: %s
@@ -341,10 +346,14 @@ func BuildQAPack(jobID uuid.UUID, systemPrompt string, ctx QAContext) string {
 	b.WriteString("3. Tiếng Việt tự nhiên, rõ ràng, không dịch máy hay lan man.\n")
 	b.WriteString("4. Đủ cấu trúc: Trả lời nhanh, Phạm vi & Giới hạn, các bước cụ thể.\n\n")
 
-	b.WriteString("## Định dạng đầu ra BẮT BUỘC (CHỈ TRẢ VỀ JSON HỢP LỆ)\n\n```json\n")
+	b.WriteString("## Định dạng đầu ra BẮT BUỘC (CHỈ TRẢ VỀ JSON HỢP LỆ)\n\n")
+	b.WriteString("**Lưu ý:** Nếu thiếu dữ liệu đối chiếu nguồn để thẩm định, trả về `\"status\": \"insufficient_data\"` kèm `\"reason\"` và `\"suggested_action\"`.\n\n```json\n")
 	fmt.Fprintf(&b, `{
   "job_id": "%s",
   "article_id": "%s",
+  "status": "ok",
+  "reason": "",
+  "suggested_action": "",
   "passed": true,
   "quality_score": 90,
   "findings": [],

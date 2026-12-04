@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -472,5 +473,32 @@ func TestResearchValidatorAllowsOfficialWebSourcesAndBlocksForums(t *testing.T) 
 
 	if _, err := handoff.ParseAndValidateResearch(jobID, topicID, nil, badJSON); err == nil {
 		t.Fatal("expected reddit.com source to be rejected")
+	}
+}
+
+func TestNeedsAttentionStatusEscalation(t *testing.T) {
+	jobID := uuid.New()
+	topicID := uuid.New()
+
+	researchInsufficient := fmt.Sprintf(`{
+		"job_id": "%s",
+		"topic_id": "%s",
+		"status": "insufficient_data",
+		"reason": "Không tìm thấy tài liệu chính thức mới nào về giới hạn UDP SPF",
+		"suggested_action": "Thử đổi chủ đề sang cấu hình SPF cơ bản cho Google Workspace"
+	}`, jobID.String(), topicID.String())
+
+	_, err := handoff.ParseAndValidateResearch(jobID, topicID, nil, researchInsufficient)
+	var naErr *handoff.NeedsAttentionError
+	if !errors.As(err, &naErr) {
+		t.Fatalf("expected NeedsAttentionError for research insufficient_data, got: %v", err)
+	}
+	if naErr.Status != "insufficient_data" || !strings.Contains(naErr.Error(), "Gợi ý:") {
+		t.Fatalf("unexpected NeedsAttentionError: %+v", naErr)
+	}
+
+	_, err = handoff.ParseAndValidateDraftMarkdown(jobID, topicID, nil, researchInsufficient)
+	if !errors.As(err, &naErr) {
+		t.Fatalf("expected NeedsAttentionError for draft JSON escalation, got: %v", err)
 	}
 }

@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import SafeMarkdown from "@/components/SafeMarkdown";
 import ArticleMediaPanel from "@/components/ArticleMediaPanel";
 import WorkflowGuideStrip from "@/components/WorkflowGuideStrip";
-import InlineCLIRunner from "@/components/InlineCLIRunner";
+import InlineCLIRunner, {
+  type InlineCLIRunRow,
+} from "@/components/InlineCLIRunner";
 import { ARTICLE_VERIFICATION_CHECKLIST } from "@/lib/admin-guide-data";
 
 export interface InternalLinkSuggestion {
@@ -154,6 +156,7 @@ export default function ArticlesClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [qaJobId, setQaJobId] = useState<string | null>(null);
+  const [qaRun, setQaRun] = useState<InlineCLIRunRow | null>(null);
 
   const selected = articles.find((a) => a.id === selectedId) || null;
 
@@ -334,6 +337,7 @@ export default function ArticlesClient({
         {qaJobId && (
           <InlineCLIRunner
             handoffJobId={qaJobId}
+            initialRun={qaRun}
             title="Chạy AI kiểm định chất lượng (QA) cho bài viết"
             nextStepHref="/admin/articles"
             nextStepLabel="Tải lại kết quả QA"
@@ -433,19 +437,24 @@ export default function ArticlesClient({
                           body: JSON.stringify({
                             step: "qa",
                             entity_ids: [selected.id],
+                            auto_run: true,
                           }),
                         });
                         const d = (await r.json().catch(() => ({}))) as {
                           error?: string;
                           job?: { id: string };
+                          cli_run?: InlineCLIRunRow;
                         };
                         if (!r.ok || !d.job) {
                           setError(d.error || "Không thể tạo QA Handoff Pack");
                           return;
                         }
                         setQaJobId(d.job.id);
+                        setQaRun(d.cli_run || null);
                         setNotice(
-                          "Đã tạo gói kiểm định QA. Nhấn «Chạy ngay bằng AI CLI» phía trên để AI rà bài tự động."
+                          d.cli_run
+                            ? `Đã tự động chạy ${d.cli_run.command_summary} để kiểm định QA — xem tiến trình phía trên.`
+                            : "Đã tạo gói kiểm định QA. Nhấn «Chạy ngay bằng AI CLI» phía trên để AI rà bài tự động."
                         );
                       }}
                       className="px-2.5 py-1 rounded border border-light-admin-border hover:border-primary text-xs font-medium"

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { CLIProviderView } from "@/components/CLIRunnerClient";
 
-interface CLIRunRow {
+export interface InlineCLIRunRow {
   id: string;
   handoff_job_id: string;
   provider_id: string;
@@ -13,6 +13,7 @@ interface CLIRunRow {
     | "running"
     | "importing"
     | "completed"
+    | "needs_attention"
     | "failed"
     | "canceled";
   command_summary: string;
@@ -22,12 +23,14 @@ interface CLIRunRow {
 
 export default function InlineCLIRunner({
   handoffJobId,
+  initialRun = null,
   title,
   nextStepHref,
   nextStepLabel,
   onCompleted,
 }: {
   handoffJobId: string;
+  initialRun?: InlineCLIRunRow | null;
   title: string;
   nextStepHref: string;
   nextStepLabel: string;
@@ -35,7 +38,7 @@ export default function InlineCLIRunner({
 }) {
   const [providers, setProviders] = useState<CLIProviderView[]>([]);
   const [providerId, setProviderId] = useState<string>("codex");
-  const [run, setRun] = useState<CLIRunRow | null>(null);
+  const [run, setRun] = useState<InlineCLIRunRow | null>(initialRun);
   const [starting, setStarting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -58,9 +61,9 @@ export default function InlineCLIRunner({
   }, []);
 
   useEffect(() => {
-    setRun(null);
+    setRun(initialRun || null);
     setErr(null);
-  }, [handoffJobId]);
+  }, [handoffJobId, initialRun]);
 
   useEffect(() => {
     if (
@@ -76,7 +79,7 @@ export default function InlineCLIRunner({
         cache: "no-store",
       });
       if (!res.ok) return;
-      const d = (await res.json()) as { run?: CLIRunRow };
+      const d = (await res.json()) as { run?: InlineCLIRunRow };
       if (!d.run) return;
       setRun(d.run);
       if (d.run.status === "completed") {
@@ -108,7 +111,7 @@ export default function InlineCLIRunner({
       );
       const d = (await res.json().catch(() => ({}))) as {
         error?: string;
-        run?: CLIRunRow;
+        run?: InlineCLIRunRow;
       };
       if (!res.ok || !d.run) {
         setErr(d.error || "Không thể khởi chạy CLI");
@@ -125,7 +128,7 @@ export default function InlineCLIRunner({
     const res = await fetch(`/api/admin/cli/runs/${run.id}/cancel`, {
       method: "POST",
     });
-    const d = (await res.json().catch(() => ({}))) as { run?: CLIRunRow };
+    const d = (await res.json().catch(() => ({}))) as { run?: InlineCLIRunRow };
     if (d.run) setRun(d.run);
   }
 
@@ -210,6 +213,15 @@ export default function InlineCLIRunner({
               </Link>
             </div>
           )}
+        </div>
+      )}
+
+      {run?.status === "needs_attention" && (
+        <div className="rounded border border-amber-500/40 bg-amber-container px-3 py-2.5 text-on-amber-container flex flex-col gap-1">
+          <div className="font-semibold">
+            ⚠️ AI báo thiếu dữ liệu hoặc cần bạn kiểm tra:
+          </div>
+          <p>{run.error_message}</p>
         </div>
       )}
 

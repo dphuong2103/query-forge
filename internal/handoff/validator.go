@@ -17,6 +17,40 @@ func (e *ValidationError) Error() string {
 	return "validation failed: " + strings.Join(e.Errors, "; ")
 }
 
+// NeedsAttentionError is returned when the LLM honestly reports it cannot
+// complete a step accurately (e.g. status = "insufficient_data" or "blocked").
+type NeedsAttentionError struct {
+	Status          string `json:"status"`
+	Reason          string `json:"reason"`
+	SuggestedAction string `json:"suggested_action,omitempty"`
+}
+
+func (e *NeedsAttentionError) Error() string {
+	msg := strings.TrimSpace(e.Reason)
+	if msg == "" {
+		msg = "AI báo không đủ dữ liệu chính thức để hoàn thành bước này"
+	}
+	if act := strings.TrimSpace(e.SuggestedAction); act != "" {
+		return fmt.Sprintf("[%s] %s — Gợi ý: %s", strings.ToUpper(e.Status), msg, act)
+	}
+	return fmt.Sprintf("[%s] %s", strings.ToUpper(e.Status), msg)
+}
+
+func checkAIStatus(status, reason, suggestedAction string) error {
+	st := strings.ToLower(strings.TrimSpace(status))
+	if st == "" || st == "ok" || st == "success" {
+		return nil
+	}
+	if st == "insufficient_data" || st == "blocked" || st == "needs_attention" || st == "error" {
+		return &NeedsAttentionError{
+			Status:          st,
+			Reason:          strings.TrimSpace(reason),
+			SuggestedAction: strings.TrimSpace(suggestedAction),
+		}
+	}
+	return nil
+}
+
 // ExtractJobID extracts the embedded job_id UUID from either a JSON payload or a YAML front-matter Markdown document.
 func ExtractJobID(raw string) (uuid.UUID, error) {
 	trimmed := strings.TrimSpace(raw)
@@ -146,12 +180,15 @@ func ParseAndValidateScoringClassifiers(jobID uuid.UUID, expectedTopicIDs map[uu
 // --- 3. Research ---
 
 type ResearchPayload struct {
-	JobID     string              `json:"job_id"`
-	TopicID   string              `json:"topic_id"`
-	Summary   string              `json:"summary"`
-	Sources   []ai.ResearchSource `json:"sources"`
-	Claims    []ai.ResearchClaim  `json:"claims"`
-	Conflicts []string            `json:"conflicts"`
+	JobID           string              `json:"job_id"`
+	TopicID         string              `json:"topic_id"`
+	Status          string              `json:"status"`
+	Reason          string              `json:"reason"`
+	SuggestedAction string              `json:"suggested_action"`
+	Summary         string              `json:"summary"`
+	Sources         []ai.ResearchSource `json:"sources"`
+	Claims          []ai.ResearchClaim  `json:"claims"`
+	Conflicts       []string            `json:"conflicts"`
 }
 
 var disallowedResearchHosts = []string{
@@ -188,6 +225,11 @@ func ParseAndValidateResearch(jobID, expectedTopicID uuid.UUID, allowedURLs []st
 	}
 	if strings.TrimSpace(p.TopicID) != expectedTopicID.String() {
 		errs = append(errs, fmt.Sprintf("topic_id không khớp (nhận %q, mong đợi %q)", p.TopicID, expectedTopicID.String()))
+	}
+	if len(errs) == 0 {
+		if naErr := checkAIStatus(p.Status, p.Reason, p.SuggestedAction); naErr != nil {
+			return p, naErr
+		}
 	}
 	if strings.TrimSpace(p.Summary) == "" {
 		errs = append(errs, "summary không được để trống")
@@ -259,12 +301,28 @@ func ParseAndValidateDraftMarkdown(jobID, expectedTopicID uuid.UUID, allowedURLs
 	var out ParsedDraft
 	var errs []string
 
+	// Support structured JSON escalation from LLM when research data is insufficient.
+	var probe struct {
+		JobID           string `json:"job_id"`
+		Status          string `json:"status"`
+		Reason          string `json:"reason"`
+		SuggestedAction string `json:"suggested_action"`
+	}
+	if err := json.Unmarshal([]byte(stripCodeFence(raw)), &probe); err == nil && probe.Status != "" {
+		if naErr := checkAIStatus(probe.Status, probe.Reason, probe.SuggestedAction); naErr != nil {
+			return out, naErr
+		}
+	}
+
 	fmText, bodyAll, ok := splitYAMLFrontmatter(text)
 	if !ok {
 		return out, &ValidationError{Errors: []string{"Thiếu YAML front-matter (phải mở đầu và kết thúc bằng ---)"}}
 	}
 
 	fm := parseSimpleYAML(fmText)
+	if naErr := checkAIStatus(fm["status"], fm["reason"], fm["suggested_action"]); naErr != nil {
+		return out, naErr
+	}
 	out.JobID = fm["job_id"]
 	out.TopicID = fm["topic_id"]
 	out.Slug = fm["slug"]
@@ -330,6 +388,9 @@ func ParseAndValidateDraftMarkdown(jobID, expectedTopicID uuid.UUID, allowedURLs
 type QAPayload struct {
 	JobID           string   `json:"job_id"`
 	ArticleID       string   `json:"article_id"`
+	Status          string   `json:"status"`
+	Reason          string   `json:"reason"`
+	SuggestedAction string   `json:"suggested_action"`
 	Passed          bool     `json:"passed"`
 	QualityScore    int      `json:"quality_score"`
 	Findings        []string `json:"findings"`
@@ -347,6 +408,11 @@ func ParseAndValidateQA(jobID, expectedArticleID uuid.UUID, raw string) (QAPaylo
 	}
 	if strings.TrimSpace(p.ArticleID) != expectedArticleID.String() {
 		errs = append(errs, fmt.Sprintf("article_id không khớp (nhận %q, mong đợi %q)", p.ArticleID, expectedArticleID.String()))
+	}
+	if len(errs) == 0 {
+		if naErr := checkAIStatus(p.Status, p.Reason, p.SuggestedAction); naErr != nil {
+			return p, naErr
+		}
 	}
 	if p.QualityScore < 0 || p.QualityScore > 100 {
 		errs = append(errs, "quality_score phải trong khoảng 0..100")
