@@ -78,7 +78,7 @@ type QAContext struct {
 	AllowedSources   []ai.ResearchSource `json:"allowed_sources"`
 }
 
-const complianceBanner = "> **Handoff Mode (Zero API Key):** Copy prompt pack này vào ứng dụng chat cá nhân (Claude / ChatGPT / Gemini) hoặc chạy tương tác trong Claude Code / Codex, sau đó dán kết quả vào QueryForge Studio. Hệ thống KHÔNG tự động hóa sản phẩm đăng ký cá nhân (không chạy CLI nền, không dùng cookie trình duyệt, không scrape giao diện chat)."
+const llmOutputDirective = "> **Yêu cầu đầu ra:** Chỉ trả về đúng kết quả theo định dạng bắt buộc ở cuối yêu cầu này — không thêm lời mở đầu, không giải thích ngoài lề, không đọc hay chỉnh sửa tệp cục bộ."
 
 func BuildQueryMappingPack(jobID uuid.UUID, systemPrompt string, clusterSlugs []string, items []QueryMappingTopicItem) string {
 	var b strings.Builder
@@ -86,7 +86,7 @@ func BuildQueryMappingPack(jobID uuid.UUID, systemPrompt string, clusterSlugs []
 	fmt.Fprintf(&b, "- **Job ID (Bắt buộc giữ nguyên):** `%s`\n", jobID.String())
 	fmt.Fprintf(&b, "- **Số lượng mục trong batch:** %d (tối đa %d mục/pack)\n", len(items), MaxBatchSize)
 	fmt.Fprintf(&b, "- **Các cụm chủ đề hợp lệ:** `%s`\n\n", strings.Join(clusterSlugs, "`, `"))
-	b.WriteString(complianceBanner + "\n\n")
+	b.WriteString(llmOutputDirective + "\n\n")
 
 	if strings.TrimSpace(systemPrompt) != "" {
 		b.WriteString("## Hướng dẫn hệ thống\n\n" + strings.TrimSpace(systemPrompt) + "\n\n")
@@ -128,7 +128,7 @@ func BuildScoringClassifiersPack(jobID uuid.UUID, systemPrompt string, items []S
 	fmt.Fprintf(&b, "- **Job ID (Bắt buộc giữ nguyên):** `%s`\n", jobID.String())
 	fmt.Fprintf(&b, "- **Số lượng mục trong batch:** %d (tối đa %d mục/pack)\n", len(items), MaxBatchSize)
 	fmt.Fprintf(&b, "- **Lưu ý nguồn gốc dữ liệu:** Mọi điểm số bạn xuất ra sẽ được gắn nhãn **`[AI Est]`** (ước tính AI), KHÔNG thay thế dữ liệu SERP đo lường từ DataForSEO.\n\n")
-	b.WriteString(complianceBanner + "\n\n")
+	b.WriteString(llmOutputDirective + "\n\n")
 
 	if strings.TrimSpace(systemPrompt) != "" {
 		b.WriteString("## Hướng dẫn hệ thống\n\n" + strings.TrimSpace(systemPrompt) + "\n\n")
@@ -179,7 +179,7 @@ func BuildResearchPack(jobID, topicID uuid.UUID, topicVI, clusterSlug, systemPro
 	fmt.Fprintf(&b, "- **Topic ID (Bắt buộc giữ nguyên):** `%s`\n", topicID.String())
 	fmt.Fprintf(&b, "- **Chủ đề tiếng Việt:** %s\n", topicVI)
 	fmt.Fprintf(&b, "- **Cụm chủ đề:** `%s`\n\n", clusterSlug)
-	b.WriteString(complianceBanner + "\n\n")
+	b.WriteString(llmOutputDirective + "\n\n")
 
 	if strings.TrimSpace(systemPrompt) != "" {
 		b.WriteString("## Hướng dẫn hệ thống\n\n" + strings.TrimSpace(systemPrompt) + "\n\n")
@@ -227,7 +227,7 @@ func BuildDraftPack(jobID uuid.UUID, systemPrompt string, ctx DraftContext) stri
 	fmt.Fprintf(&b, "- **Topic ID (Bắt buộc giữ nguyên trong front-matter):** `%s`\n", ctx.TopicID.String())
 	fmt.Fprintf(&b, "- **Chủ đề:** %s\n", ctx.CanonicalQueryVI)
 	fmt.Fprintf(&b, "- **Cụm:** %s (`/%s/`)\n\n", ctx.ClusterName, ctx.ClusterSlug)
-	b.WriteString(complianceBanner + "\n\n")
+	b.WriteString(llmOutputDirective + "\n\n")
 
 	if strings.TrimSpace(systemPrompt) != "" {
 		b.WriteString("## Hướng dẫn biên tập\n\n" + strings.TrimSpace(systemPrompt) + "\n\n")
@@ -308,7 +308,7 @@ func BuildQAPack(jobID uuid.UUID, systemPrompt string, ctx QAContext) string {
 	fmt.Fprintf(&b, "- **Job ID (Bắt buộc giữ nguyên):** `%s`\n", jobID.String())
 	fmt.Fprintf(&b, "- **Article ID (Bắt buộc giữ nguyên):** `%s`\n", ctx.ArticleID.String())
 	fmt.Fprintf(&b, "- **Tiêu đề:** %s\n\n", ctx.Title)
-	b.WriteString(complianceBanner + "\n\n")
+	b.WriteString(llmOutputDirective + "\n\n")
 
 	if strings.TrimSpace(systemPrompt) != "" {
 		b.WriteString("## Tiêu chí kiểm định\n\n" + strings.TrimSpace(systemPrompt) + "\n\n")

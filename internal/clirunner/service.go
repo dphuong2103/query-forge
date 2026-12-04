@@ -469,19 +469,20 @@ func (s *Service) executeRun(
 	}
 	defer os.RemoveAll(workDir)
 
+	cleanPrompt := prepareCLIPrompt(promptPack)
 	promptFile := filepath.Join(workDir, "prompt.md")
 	outputFile := filepath.Join(workDir, "output.txt")
-	if err := os.WriteFile(promptFile, []byte(promptPack), 0o600); err != nil {
+	if err := os.WriteFile(promptFile, []byte(cleanPrompt), 0o600); err != nil {
 		s.markRunFailed(runID, "failed", "không ghi được prompt file: "+err.Error(), "", "")
 		return
 	}
 
-	args := buildExecArgs(spec, promptPack, promptFile, outputFile, modelUsed)
+	args := buildExecArgs(spec, cleanPrompt, promptFile, outputFile, modelUsed)
 	cmd := exec.CommandContext(ctx, binPath, args...)
 	cmd.Dir = workDir
 	cmd.Env = BuildCLIEnv(absHome, spec.SavedEnv)
 	if spec.StdinPrompt {
-		cmd.Stdin = strings.NewReader(promptPack)
+		cmd.Stdin = strings.NewReader(cleanPrompt)
 	}
 
 	var stdoutBuf bytes.Buffer
@@ -633,6 +634,27 @@ func (s *Service) ListRunsForJob(ctx context.Context, handoffJobID uuid.UUID) ([
 		out = append(out, run)
 	}
 	return out, rows.Err()
+}
+
+// prepareCLIPrompt strips any legacy human-facing Handoff UI instructions from
+// previously created packs and prepends a concise non-interactive CLI directive
+// so coding agents (Codex/Claude/Gemini) return pure output without touching files.
+func prepareCLIPrompt(raw string) string {
+	lines := strings.Split(raw, "\n")
+	filtered := make([]string, 0, len(lines))
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "> **Handoff Mode (Zero API Key):**") ||
+			strings.Contains(trimmed, "Copy prompt pack này vào ứng dụng chat cá nhân") {
+			continue
+		}
+		filtered = append(filtered, line)
+	}
+	cleaned := strings.TrimSpace(strings.Join(filtered, "\n"))
+	if strings.HasPrefix(cleaned, "# QueryForge Prompt Pack") {
+		return "CHẾ ĐỘ THỰC THI TRỰC TIẾP: Không đọc/tạo/sửa bất kỳ tệp nào, không chạy lệnh shell. Chỉ in ra duy nhất kết quả cuối cùng đúng theo định dạng yêu cầu bên dưới.\n\n" + cleaned
+	}
+	return cleaned
 }
 
 func buildExecArgs(spec ProviderSpec, promptText, promptFile, outputFile, model string) []string {

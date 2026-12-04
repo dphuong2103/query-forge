@@ -92,6 +92,17 @@ func TestBuildExecArgsInjectsModelAndPlaceholders(t *testing.T) {
 	}
 }
 
+func TestPrepareCLIPromptStripsLegacyHandoffBanner(t *testing.T) {
+	legacy := "# QueryForge Prompt Pack — Bước 1\n\n> **Handoff Mode (Zero API Key):** Copy prompt pack này vào ứng dụng chat cá nhân...\n\n## Nhiệm vụ\nTest"
+	got := prepareCLIPrompt(legacy)
+	if strings.Contains(got, "Copy prompt pack") {
+		t.Fatalf("expected legacy human banner to be stripped, got: %s", got)
+	}
+	if !strings.HasPrefix(got, "CHẾ ĐỘ THỰC THI TRỰC TIẾP:") {
+		t.Fatalf("expected direct CLI directive prefix, got: %s", got)
+	}
+}
+
 type stubImporter struct {
 	mu        sync.Mutex
 	gotJobID  uuid.UUID

@@ -191,7 +191,7 @@ export default function PromptsManagerClient({
 
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="text-[11px] text-light-admin-on-surface-variant">
-            Quy tắc tuân thủ: KHÔNG tự động hóa gói đăng ký cá nhân (không chạy CLI nền, không dùng cookie trình duyệt, không scrape web chat).
+            Chế độ <strong>handoff</strong> hỗ trợ chạy 1-click qua AI CLI đã đăng nhập (/admin/cli) hoặc sao chép Prompt Pack thủ công; chế độ <strong>api</strong> gọi trực tiếp API key của nhà cung cấp.
           </span>
           <button
             type="button"
