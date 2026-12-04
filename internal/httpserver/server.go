@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/orca/query-forge/internal/analytics"
 	"github.com/orca/query-forge/internal/auth"
+	"github.com/orca/query-forge/internal/clirunner"
 	"github.com/orca/query-forge/internal/discovery"
 	"github.com/orca/query-forge/internal/handoff"
 	"github.com/orca/query-forge/internal/media"
@@ -34,6 +35,7 @@ type Dependencies struct {
 	PublishingService *publishing.Service
 	AnalyticsService  *analytics.Service
 	MediaService      *media.Service
+	CLIRunnerService  *clirunner.Service
 }
 
 func NewRouter(deps Dependencies) http.Handler {
@@ -169,6 +171,21 @@ func NewRouter(deps Dependencies) http.Handler {
 					protected.Get("/media", deps.MediaService.HandleList)
 					protected.Post("/media", deps.MediaService.HandleUpload)
 					protected.Delete("/media/{id}", deps.MediaService.HandleDelete)
+				}
+				if deps.CLIRunnerService != nil {
+					protected.Get("/cli/providers", deps.CLIRunnerService.HandleListProviders)
+					protected.Post("/cli/providers", deps.CLIRunnerService.HandleUpsertProvider)
+					protected.Delete("/cli/providers/{id}", deps.CLIRunnerService.HandleDeleteProvider)
+					protected.Post("/cli/providers/{id}/credentials", deps.CLIRunnerService.HandleSaveCredentials)
+					protected.Post("/cli/providers/{id}/logout", deps.CLIRunnerService.HandleLogoutProvider)
+					protected.Post("/cli/providers/{id}/auth/start", deps.CLIRunnerService.HandleStartAuth)
+					protected.Get("/cli/auth-sessions/{sessionId}", deps.CLIRunnerService.HandleGetAuthSession)
+					protected.Post("/cli/auth-sessions/{sessionId}/input", deps.CLIRunnerService.HandleAuthSessionInput)
+					protected.Post("/cli/auth-sessions/{sessionId}/cancel", deps.CLIRunnerService.HandleCancelAuthSession)
+					protected.Post("/handoff/jobs/{id}/run-cli", deps.CLIRunnerService.HandleRunHandoffJob)
+					protected.Get("/handoff/jobs/{id}/cli-runs", deps.CLIRunnerService.HandleListJobRuns)
+					protected.Get("/cli/runs/{id}", deps.CLIRunnerService.HandleGetRun)
+					protected.Post("/cli/runs/{id}/cancel", deps.CLIRunnerService.HandleCancelRun)
 				}
 			})
 		})

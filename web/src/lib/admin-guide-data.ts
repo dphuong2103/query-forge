@@ -47,7 +47,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         href: "/admin/handoff",
         label: "Handoff LLM",
         purpose:
-          "Tải hoặc sao chép Prompt Pack (.md) để chạy trên ChatGPT/Claude bên ngoài và dán kết quả trả về cho từng bước.",
+          "Chạy 1-click bằng AI CLI đã đăng nhập (tự động nhập kết quả khi xong) hoặc tải/sao chép Prompt Pack (.md) để dán kết quả thủ công.",
       },
       {
         href: "/admin/research",
@@ -88,6 +88,12 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         label: "Hướng dẫn vận hành",
         purpose:
           "Sổ tay vận hành hằng ngày tự động cập nhật theo trạng thái hàng đợi, chế độ AI và cấu hình thực tế.",
+      },
+      {
+        href: "/admin/cli",
+        label: "AI CLI & Đăng nhập",
+        purpose:
+          "Đăng nhập Codex, Claude Code, Gemini CLI hoặc CLI tùy chỉnh trực tiếp trên trình duyệt (không cần SSH) và quản lý model/token.",
       },
       {
         href: "/admin/jobs",

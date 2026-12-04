@@ -12,6 +12,7 @@ import (
 
 	"github.com/orca/query-forge/internal/analytics"
 	"github.com/orca/query-forge/internal/auth"
+	"github.com/orca/query-forge/internal/clirunner"
 	"github.com/orca/query-forge/internal/config"
 	"github.com/orca/query-forge/internal/db"
 	"github.com/orca/query-forge/internal/db/sqlc"
@@ -67,6 +68,7 @@ func run() error {
 		return fmt.Errorf("init media storage: %w", err)
 	}
 	mediaSvc := media.NewService(queries, mediaStore, logger)
+	cliRunnerSvc := clirunner.NewService(pool, handoffSvc, clirunner.CLIHomeDir(), logger)
 
 	router := httpserver.NewRouter(httpserver.Dependencies{
 		Logger:            logger,
@@ -79,6 +81,7 @@ func run() error {
 		PublishingService: publishingSvc,
 		AnalyticsService:  analyticsSvc,
 		MediaService:      mediaSvc,
+		CLIRunnerService:  cliRunnerSvc,
 	})
 
 	srv := &http.Server{

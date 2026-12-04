@@ -5,6 +5,7 @@ import HandoffClient, {
   type HandoffJobRow,
   type HandoffTopicOption,
 } from "@/components/HandoffClient";
+import type { CLIProviderView } from "@/components/CLIRunnerClient";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export default async function AdminHandoffPage() {
     .map((c) => `${c.name}=${c.value}`)
     .join("; ");
 
-  const [jobsRes, topicsRes, articlesRes] = await Promise.all([
+  const [jobsRes, topicsRes, articlesRes, cliRes] = await Promise.all([
     fetch(`${INTERNAL_API_URL}/api/admin/handoff/jobs`, {
       headers: { Cookie: cookieHeader },
       cache: "no-store",
@@ -28,7 +29,17 @@ export default async function AdminHandoffPage() {
       headers: { Cookie: cookieHeader },
       cache: "no-store",
     }).catch(() => null),
+    fetch(`${INTERNAL_API_URL}/api/admin/cli/providers`, {
+      headers: { Cookie: cookieHeader },
+      cache: "no-store",
+    }).catch(() => null),
   ]);
+
+  const cliProviders: CLIProviderView[] =
+    cliRes && cliRes.ok
+      ? (((await cliRes.json()) as { providers?: CLIProviderView[] })
+          .providers || [])
+      : [];
 
   const jobsPayload =
     jobsRes && jobsRes.ok
@@ -98,6 +109,7 @@ export default async function AdminHandoffPage() {
       }
       topics={topics}
       articles={articles}
+      cliProviders={cliProviders}
     />
   );
 }

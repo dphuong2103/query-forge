@@ -1,0 +1,398 @@
+package clirunner
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// ProviderSpec defines how QueryForge authenticates and invokes a CLI-based LLM.
+// No shell interpolation is ever used: BinaryName and ExecArgs/LoginArgs are passed
+// directly to exec.CommandContext.
+type ProviderSpec struct {
+	ID              string            `json:"id"`
+	DisplayName     string            `json:"display_name"`
+	BinaryName      string            `json:"binary_name"`
+	InstallHint     string            `json:"install_hint"`
+	IsBuiltin       bool              `json:"is_builtin"`
+	Enabled         bool              `json:"enabled"`
+	DefaultModel    string            `json:"default_model"`
+	ModelFlag       string            `json:"model_flag"`
+	ExecArgs        []string          `json:"exec_args"`
+	LoginArgs       []string          `json:"login_args"`
+	StdinPrompt     bool              `json:"stdin_prompt"`
+	OutputMode      string            `json:"output_mode"`       // stdout | file | json_field
+	OutputJSONField string            `json:"output_json_field"` // e.g. "result" or "response"
+	AuthFileRelPath string            `json:"auth_file_rel_path"`
+	TokenEnvKeys    []string          `json:"token_env_keys"`
+	AuthHint        string            `json:"auth_hint"`
+	Notes           string            `json:"notes"`
+	SavedEnvKeys    []string          `json:"saved_env_keys,omitempty"`
+	SavedEnv        map[string]string `json:"-"`
+}
+
+// ProviderStatusView is returned to the Admin UI (never exposes secret values).
+type ProviderStatusView struct {
+	ProviderSpec
+	Installed       bool   `json:"installed"`
+	BinaryPath      string `json:"binary_path,omitempty"`
+	Version         string `json:"version,omitempty"`
+	Authenticated   bool   `json:"authenticated"`
+	AuthSource      string `json:"auth_source,omitempty"` // oauth_file | saved_env | host_env | none
+	SupportsPTYAuth bool   `json:"supports_pty_auth"`
+}
+
+var (
+	validProviderIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
+	unsafeBinaryRe    = regexp.MustCompile(`[\s;&|$` + "`" + `<>(){}\\]`)
+	validEnvKeyRe     = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,63}$`)
+)
+
+// BuiltinProviders returns the built-in adapter catalog (Codex, Claude, Gemini,
+// OpenCode, GitHub Copilot, Aider). Admins can also register custom CLIs.
+func BuiltinProviders() []ProviderSpec {
+	return []ProviderSpec{
+		{
+			ID:              "codex",
+			DisplayName:     "OpenAI Codex CLI",
+			BinaryName:      "codex",
+			InstallHint:     "npm install -g @openai/codex",
+			IsBuiltin:       true,
+			Enabled:         true,
+			DefaultModel:    "",
+			ModelFlag:       "-m",
+			ExecArgs:        []string{"exec", "--skip-git-repo-check", "--output-last-message", "{output_file}", "-"},
+			LoginArgs:       []string{"login", "--device-auth"},
+			StdinPrompt:     true,
+			OutputMode:      "file",
+			AuthFileRelPath: ".codex/auth.json",
+			TokenEnvKeys:    []string{"OPENAI_API_KEY", "CODEX_API_KEY"},
+			AuthHint:        "Nhấn Đăng nhập (Device Code) để lấy đường dẫn & mã một lần, mở trên trình duyệt Mac và xác nhận. Hoặc dán OPENAI_API_KEY / file ~/.codex/auth.json.",
+			Notes:           "Hỗ trợ đăng nhập tài khoản ChatGPT (Device Auth) hoặc API key.",
+		},
+		{
+			ID:              "claude",
+			DisplayName:     "Anthropic Claude Code",
+			BinaryName:      "claude",
+			InstallHint:     "npm install -g @anthropic-ai/claude-code",
+			IsBuiltin:       true,
+			Enabled:         true,
+			DefaultModel:    "",
+			ModelFlag:       "--model",
+			ExecArgs:        []string{"-p", "--bare", "--output-format", "json"},
+			LoginArgs:       []string{"auth", "login"},
+			StdinPrompt:     true,
+			OutputMode:      "json_field",
+			OutputJSONField: "result",
+			AuthFileRelPath: ".claude/.credentials.json",
+			TokenEnvKeys:    []string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"},
+			AuthHint:        "Nhấn Đăng nhập để lấy link OAuth (mở trên Mac, sao chép mã xác nhận rồi dán lại vào khung nhập), hoặc chạy `claude setup-token` trên Mac rồi dán CLAUDE_CODE_OAUTH_TOKEN.",
+			Notes:           "Hỗ trợ Claude Pro/Max OAuth, Setup Token hoặc ANTHROPIC_API_KEY.",
+		},
+		{
+			ID:              "gemini",
+			DisplayName:     "Google Gemini CLI",
+			BinaryName:      "gemini",
+			InstallHint:     "npm install -g @google/gemini-cli",
+			IsBuiltin:       true,
+			Enabled:         true,
+			DefaultModel:    "",
+			ModelFlag:       "-m",
+			ExecArgs:        []string{"-p", "", "--output-format", "json"},
+			LoginArgs:       []string{},
+			StdinPrompt:     true,
+			OutputMode:      "json_field",
+			OutputJSONField: "response",
+			AuthFileRelPath: ".gemini/oauth_creds.json",
+			TokenEnvKeys:    []string{"GEMINI_API_KEY"},
+			AuthHint:        "Dán GEMINI_API_KEY từ Google AI Studio, hoặc dán nội dung file ~/.gemini/oauth_creds.json đã đăng nhập trên Mac (lưu bảo mật 0600 trong volume server).",
+			Notes:           "Hỗ trợ Google OAuth credentials (oauth_creds.json) hoặc GEMINI_API_KEY.",
+		},
+		{
+			ID:              "opencode",
+			DisplayName:     "OpenCode CLI",
+			BinaryName:      "opencode",
+			InstallHint:     "npm install -g opencode-ai",
+			IsBuiltin:       true,
+			Enabled:         true,
+			DefaultModel:    "",
+			ModelFlag:       "-m",
+			ExecArgs:        []string{"run"},
+			LoginArgs:       []string{"auth", "login"},
+			StdinPrompt:     true,
+			OutputMode:      "stdout",
+			AuthFileRelPath: ".local/share/opencode/auth.json",
+			TokenEnvKeys:    []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"},
+			AuthHint:        "Nhấn Đăng nhập (chạy `opencode auth login`) hoặc lưu API key của nhà cung cấp bất kỳ.",
+			Notes:           "Hỗ trợ đa mô hình qua OpenCode.",
+		},
+		{
+			ID:              "copilot",
+			DisplayName:     "GitHub Copilot CLI",
+			BinaryName:      "copilot",
+			InstallHint:     "npm install -g @github/copilot",
+			IsBuiltin:       true,
+			Enabled:         true,
+			DefaultModel:    "",
+			ModelFlag:       "--model",
+			ExecArgs:        []string{"-p", "{prompt}", "--silent"},
+			LoginArgs:       []string{"login"},
+			StdinPrompt:     false,
+			OutputMode:      "stdout",
+			AuthFileRelPath: ".copilot/config.json",
+			TokenEnvKeys:    []string{"GH_TOKEN", "GITHUB_TOKEN"},
+			AuthHint:        "Nhấn Đăng nhập hoặc lưu GH_TOKEN / GITHUB_TOKEN có quyền Copilot.",
+			Notes:           "Dùng gói GitHub Copilot CLI.",
+		},
+		{
+			ID:              "aider",
+			DisplayName:     "Aider CLI",
+			BinaryName:      "aider",
+			InstallHint:     "pip install aider-chat",
+			IsBuiltin:       true,
+			Enabled:         true,
+			DefaultModel:    "",
+			ModelFlag:       "--model",
+			ExecArgs:        []string{"--no-git", "--yes", "--no-pretty", "--message-file", "{prompt_file}"},
+			LoginArgs:       []string{},
+			StdinPrompt:     false,
+			OutputMode:      "stdout",
+			AuthFileRelPath: "",
+			TokenEnvKeys:    []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"},
+			AuthHint:        "Lưu API key tương ứng (OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY hoặc OPENROUTER_API_KEY).",
+			Notes:           "Chạy Aider ở chế độ không sửa git để sinh kết quả từ prompt file.",
+		},
+	}
+}
+
+// CLIHomeDir returns the dedicated persistent home directory used for CLI auth
+// credentials so logins survive container restarts and CI/CD redeploys.
+func CLIHomeDir() string {
+	if v := strings.TrimSpace(os.Getenv("CLI_HOME")); v != "" {
+		return v
+	}
+	return filepath.Join(".", "data", "cli-auth")
+}
+
+// EnsureCLIHome creates the CLI home directory tree with restricted 0700 perms.
+func EnsureCLIHome(cliHome string) (string, error) {
+	abs, err := filepath.Abs(cliHome)
+	if err != nil {
+		return "", err
+	}
+	for _, sub := range []string{"", ".config", ".codex", ".claude", ".gemini", ".local/share/opencode", ".copilot"} {
+		p := filepath.Join(abs, sub)
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			return "", fmt.Errorf("create cli home dir %s: %w", p, err)
+		}
+	}
+	return abs, nil
+}
+
+// BuildCLIEnv creates the isolated environment variables for CLI auth/exec.
+func BuildCLIEnv(cliHome string, extra map[string]string) []string {
+	absHome, err := filepath.Abs(cliHome)
+	if err != nil {
+		absHome = cliHome
+	}
+	base := os.Environ()
+	overrides := map[string]string{
+		"HOME":              absHome,
+		"XDG_CONFIG_HOME":   filepath.Join(absHome, ".config"),
+		"XDG_DATA_HOME":     filepath.Join(absHome, ".local", "share"),
+		"CODEX_HOME":        filepath.Join(absHome, ".codex"),
+		"CLAUDE_CONFIG_DIR": filepath.Join(absHome, ".claude"),
+		"NO_BROWSER":        "true",
+		"BROWSER":           "echo",
+		"CI":                "",
+		"TERM":              "xterm-256color",
+	}
+	for k, v := range extra {
+		if validEnvKeyRe.MatchString(k) && strings.TrimSpace(v) != "" {
+			overrides[k] = v
+		}
+	}
+
+	seen := map[string]bool{}
+	out := make([]string, 0, len(base)+len(overrides))
+	for _, kv := range base {
+		idx := strings.IndexByte(kv, '=')
+		if idx <= 0 {
+			continue
+		}
+		k := kv[:idx]
+		if v, ok := overrides[k]; ok {
+			seen[k] = true
+			if v != "" {
+				out = append(out, k+"="+v)
+			}
+			continue
+		}
+		out = append(out, kv)
+	}
+	for k, v := range overrides {
+		if !seen[k] && v != "" {
+			out = append(out, k+"="+v)
+		}
+	}
+	return out
+}
+
+func ValidateCustomProvider(spec ProviderSpec) error {
+	if !validProviderIDRe.MatchString(spec.ID) {
+		return errors.New("id phải dài 2-32 ký tự gồm chữ thường, số, '-' hoặc '_'")
+	}
+	if strings.TrimSpace(spec.DisplayName) == "" {
+		return errors.New("display_name không được để trống")
+	}
+	if strings.TrimSpace(spec.BinaryName) == "" || unsafeBinaryRe.MatchString(spec.BinaryName) {
+		return errors.New("binary_name không hợp lệ (không được chứa khoảng trắng hoặc ký tự shell)")
+	}
+	switch spec.OutputMode {
+	case "stdout", "file", "json_field":
+	default:
+		return fmt.Errorf("output_mode %q không hợp lệ (chỉ chấp nhận stdout, file, json_field)", spec.OutputMode)
+	}
+	if spec.OutputMode == "json_field" && strings.TrimSpace(spec.OutputJSONField) == "" {
+		return errors.New("output_json_field là bắt buộc khi output_mode = json_field")
+	}
+	return nil
+}
+
+func DetectProviderStatus(ctx context.Context, cliHome string, spec ProviderSpec) ProviderStatusView {
+	view := ProviderStatusView{
+		ProviderSpec:    spec,
+		SupportsPTYAuth: len(spec.LoginArgs) > 0,
+	}
+
+	if path, err := exec.LookPath(spec.BinaryName); err == nil {
+		view.Installed = true
+		view.BinaryPath = path
+		vCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		defer cancel()
+		out, err := exec.CommandContext(vCtx, path, "--version").CombinedOutput()
+		if err == nil {
+			line := strings.TrimSpace(strings.Split(strings.TrimSpace(string(out)), "\n")[0])
+			if len(line) > 80 {
+				line = line[:80]
+			}
+			view.Version = line
+		}
+	}
+
+	// Check saved env vars first, then host env, then OAuth credential file in CLI_HOME.
+	for _, key := range spec.TokenEnvKeys {
+		if v := strings.TrimSpace(spec.SavedEnv[key]); v != "" {
+			view.Authenticated = true
+			view.AuthSource = "saved_env"
+			break
+		}
+	}
+	if !view.Authenticated {
+		for _, key := range spec.TokenEnvKeys {
+			if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+				view.Authenticated = true
+				view.AuthSource = "host_env"
+				break
+			}
+		}
+	}
+	if !view.Authenticated && spec.AuthFileRelPath != "" {
+		absHome, err := filepath.Abs(cliHome)
+		if err == nil {
+			authPath := filepath.Join(absHome, spec.AuthFileRelPath)
+			if st, err := os.Stat(authPath); err == nil && st.Size() > 2 {
+				view.Authenticated = true
+				view.AuthSource = "oauth_file"
+			}
+		}
+	}
+
+	// Extra fallback: check common Claude credentials path in CLI_HOME/.claude.json
+	if !view.Authenticated && spec.ID == "claude" {
+		if absHome, err := filepath.Abs(cliHome); err == nil {
+			for _, rel := range []string{".claude/.credentials.json", ".claude/credentials.json", ".claude.json"} {
+				if st, err := os.Stat(filepath.Join(absHome, rel)); err == nil && st.Size() > 10 {
+					view.Authenticated = true
+					view.AuthSource = "oauth_file"
+					break
+				}
+			}
+		}
+	}
+
+	if !view.Authenticated {
+		view.AuthSource = "none"
+	}
+	return view
+}
+
+// ExtractOutput parses the CLI response according to the provider's OutputMode.
+func ExtractOutput(spec ProviderSpec, stdoutText, outputFilePath string) (string, error) {
+	switch spec.OutputMode {
+	case "file":
+		b, err := os.ReadFile(outputFilePath)
+		if err == nil && strings.TrimSpace(string(b)) != "" {
+			return strings.TrimSpace(string(b)), nil
+		}
+		if strings.TrimSpace(stdoutText) != "" {
+			return strings.TrimSpace(stdoutText), nil
+		}
+		return "", errors.New("CLI hoàn tất nhưng không tạo nội dung kết quả")
+	case "json_field":
+		raw := strings.TrimSpace(stdoutText)
+		if raw == "" {
+			return "", errors.New("CLI không trả về dữ liệu trên stdout")
+		}
+		// Try whole stdout as JSON object first, then try last JSON line (for noisy stdout).
+		if extracted, ok := extractJSONStringField(raw, spec.OutputJSONField); ok {
+			return extracted, nil
+		}
+		lines := strings.Split(raw, "\n")
+		for i := len(lines) - 1; i >= 0; i-- {
+			line := strings.TrimSpace(lines[i])
+			if strings.HasPrefix(line, "{") {
+				if extracted, ok := extractJSONStringField(line, spec.OutputJSONField); ok {
+					return extracted, nil
+				}
+			}
+		}
+		return raw, nil
+	default:
+		raw := strings.TrimSpace(stdoutText)
+		if raw == "" {
+			return "", errors.New("CLI không trả về dữ liệu trên stdout")
+		}
+		return raw, nil
+	}
+}
+
+func extractJSONStringField(raw, field string) (string, bool) {
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+		return "", false
+	}
+	val, ok := obj[field]
+	if !ok || val == nil {
+		return "", false
+	}
+	switch v := val.(type) {
+	case string:
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v), true
+		}
+	default:
+		b, err := json.Marshal(v)
+		if err == nil && len(b) > 0 {
+			return string(b), true
+		}
+	}
+	return "", false
+}

@@ -11,11 +11,17 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/api ./c
  && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/seed ./cmd/seed \
  && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/handoff ./cmd/handoff
 
-FROM alpine:3.21
+# Debian bookworm-slim + Node 22 provides glibc compatibility for native AI CLI
+# binaries (Codex, Claude Code, Gemini CLI) while staying compact.
+FROM node:22-bookworm-slim
 LABEL org.opencontainers.image.source="https://github.com/dphuong2103/query-forge"
-RUN apk add --no-cache ca-certificates tzdata \
- && adduser -D -u 1001 appuser \
- && mkdir -p /app/data/uploads \
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates tzdata git curl \
+ && rm -rf /var/lib/apt/lists/* \
+ && npm install -g --no-fund --no-audit @openai/codex @anthropic-ai/claude-code @google/gemini-cli \
+ && npm cache clean --force \
+ && useradd -m -u 1001 -s /bin/bash appuser \
+ && mkdir -p /app/data/uploads /app/data/cli-auth \
  && chown -R appuser:appuser /app
 WORKDIR /app
 COPY --from=builder /out/api /app/api
@@ -24,6 +30,7 @@ COPY --from=builder /out/migrate /app/migrate
 COPY --from=builder /out/seed /app/seed
 COPY --from=builder /out/handoff /app/handoff
 COPY --from=builder /src/migrations /app/migrations
+ENV CLI_HOME=/app/data/cli-auth
 USER appuser
 EXPOSE 8080
 CMD ["/app/api"]

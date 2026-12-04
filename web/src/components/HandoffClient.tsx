@@ -1,7 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type { CLIProviderView } from "@/components/CLIRunnerClient";
+
+interface CLIRunRow {
+  id: string;
+  handoff_job_id: string;
+  provider_id: string;
+  model_used: string;
+  status: "queued" | "running" | "importing" | "completed" | "failed" | "canceled";
+  command_summary: string;
+  log_output: string;
+  raw_output: string;
+  error_message: string;
+  started_at: string;
+  finished_at?: string;
+}
 
 export type HandoffStep =
   | "query_mapping"
@@ -82,12 +97,14 @@ export default function HandoffClient({
   initialStepModes,
   topics,
   articles,
+  cliProviders = [],
 }: {
   initialJobs: HandoffJobRow[];
   initialPendingByStep: Record<string, number>;
   initialStepModes: Record<string, "handoff" | "api">;
   topics: HandoffTopicOption[];
   articles: HandoffArticleOption[];
+  cliProviders?: CLIProviderView[];
 }) {
   const [jobs, setJobs] = useState<HandoffJobRow[]>(initialJobs);
   const [pendingByStep, setPendingByStep] =
@@ -113,13 +130,24 @@ export default function HandoffClient({
   const [singleEntityID, setSingleEntityID] = useState<string>("");
   const [creating, setCreating] = useState(false);
 
+  // 1-click CLI execution state
+  const runnableProviders = cliProviders.filter((p) => p.enabled && p.installed);
+  const defaultProvider =
+    runnableProviders.find((p) => p.authenticated) || runnableProviders[0];
+  const [selectedProviderId, setSelectedProviderId] = useState<string>(
+    defaultProvider?.id || cliProviders[0]?.id || "codex"
+  );
+  const [cliModelOverride, setCliModelOverride] = useState<string>("");
+  const [activeRun, setActiveRun] = useState<CLIRunRow | null>(null);
+  const [startingCLI, setStartingCLI] = useState(false);
+
   const visibleJobs = stepFilter
     ? jobs.filter((j) => j.step === stepFilter)
     : jobs;
   const selected =
     jobs.find((j) => j.id === selectedId) || visibleJobs[0] || null;
 
-  async function refreshJobs(keepSelectedId?: string) {
+  const refreshJobs = useCallback(async (keepSelectedId?: string) => {
     const res = await fetch("/api/admin/handoff/jobs", { cache: "no-store" });
     if (res.ok) {
       const d = (await res.json()) as {
@@ -138,6 +166,98 @@ export default function HandoffClient({
         }
       }
     }
+  }, []);
+
+  // Load latest CLI run whenever selected job changes
+  useEffect(() => {
+    if (!selected?.id) {
+      setActiveRun(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/admin/handoff/jobs/${selected.id}/cli-runs`, {
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { runs?: CLIRunRow[] } | null) => {
+        if (!cancelled) {
+          setActiveRun(d?.runs?.[0] || null);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selected?.id]);
+
+  // Poll active CLI run every 2s until it finishes, then auto-refresh Handoff job!
+  useEffect(() => {
+    if (
+      !activeRun ||
+      (activeRun.status !== "queued" &&
+        activeRun.status !== "running" &&
+        activeRun.status !== "importing")
+    ) {
+      return;
+    }
+    const timer = setInterval(async () => {
+      const res = await fetch(`/api/admin/cli/runs/${activeRun.id}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const d = (await res.json()) as { run?: CLIRunRow };
+      if (!d.run) return;
+      setActiveRun(d.run);
+      if (d.run.status === "completed") {
+        setNotice(
+          `CLI (${d.run.provider_id}) đã chạy xong và tự động nhập kết quả vào hệ thống!`
+        );
+        await refreshJobs(d.run.handoff_job_id);
+      } else if (d.run.status === "failed") {
+        setError(d.run.error_message || "Tiến trình CLI gặp lỗi");
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [activeRun, refreshJobs]);
+
+  async function handleRunWithCLI() {
+    if (!selected) return;
+    setError(null);
+    setNotice(null);
+    setStartingCLI(true);
+    try {
+      const res = await fetch(`/api/admin/handoff/jobs/${selected.id}/run-cli`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider_id: selectedProviderId,
+          model: cliModelOverride.trim(),
+        }),
+      });
+      const d = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        run?: CLIRunRow;
+      };
+      if (!res.ok || !d.run) {
+        setError(d.error || "Không thể khởi chạy CLI");
+        return;
+      }
+      setActiveRun(d.run);
+      setNotice(
+        `Đã khởi chạy ${d.run.command_summary}. Hệ thống sẽ tự động kiểm tra và nhập kết quả ngay khi AI hoàn tất.`
+      );
+    } finally {
+      setStartingCLI(false);
+    }
+  }
+
+  async function handleCancelCLIRun() {
+    if (!activeRun) return;
+    const res = await fetch(`/api/admin/cli/runs/${activeRun.id}/cancel`, {
+      method: "POST",
+    });
+    const d = (await res.json().catch(() => ({}))) as { run?: CLIRunRow };
+    if (d.run) setActiveRun(d.run);
   }
 
   function selectJob(j: HandoffJobRow) {
@@ -257,26 +377,34 @@ export default function HandoffClient({
             Hàng đợi Handoff LLM (Zero API Key)
           </h1>
         </div>
-        <Link
-          href="/admin/costs"
-          className="text-xs text-primary hover:underline font-medium"
-        >
-          Cấu hình chế độ Handoff / API theo từng bước →
-        </Link>
+        <div className="flex items-center gap-3 text-xs">
+          <Link
+            href="/admin/cli"
+            className="px-2.5 py-1 rounded border border-light-admin-border hover:border-primary font-medium"
+          >
+            AI CLI &amp; Đăng nhập →
+          </Link>
+          <Link
+            href="/admin/costs"
+            className="text-primary hover:underline font-medium"
+          >
+            Chế độ Handoff / API →
+          </Link>
+        </div>
       </header>
 
       <main className="flex-1 p-gutter-lg flex flex-col gap-gutter-lg">
-        {/* Strict non-automation compliance notice */}
+        {/* Mode explanation */}
         <div className="rounded-lg border border-primary-border bg-primary-container px-4 py-2.5 text-xs text-on-primary-container">
-          <strong>Nguyên tắc Handoff (Mặc định · Không cần LLM API key):</strong>{" "}
-          Copy hoặc tải Prompt Pack (<code>.md</code>) vào ứng dụng chat cá nhân
-          (Claude / ChatGPT / Gemini) hoặc chạy tương tác trong Claude Code /
-          Codex, rồi dán kết quả trở lại đây để hệ thống kiểm tra schema,{" "}
-          <code>job_id</code> và URL trích dẫn.{" "}
-          <strong>
-            Tuyệt đối không tự động hóa sản phẩm đăng ký cá nhân
-          </strong>{" "}
-          (không chạy CLI nền, không cookie/session token, không scrape chat UI).
+          <strong>2 cách xử lý Handoff (Không cần API key trả phí):</strong>{" "}
+          (1) Nhấn <strong>Chạy bằng CLI</strong> ngay bên dưới để gọi Codex /
+          Claude Code / Gemini CLI đã đăng nhập tại{" "}
+          <Link href="/admin/cli" className="underline font-semibold">
+            AI CLI &amp; Đăng nhập
+          </Link>{" "}
+          — hệ thống tự động nhận kết quả và nhập vào pipeline khi AI hoàn tất;
+          hoặc (2) sao chép / tải Prompt Pack (<code>.md</code>) vào ứng dụng
+          chat cá nhân rồi dán kết quả trở lại.
         </div>
 
         {/* Grouped by step summary cards */}
@@ -566,6 +694,126 @@ export default function HandoffClient({
                       </button>
                     )}
                   </div>
+                </div>
+
+                {/* 1-Click AI CLI Runner (auto-triggers import on completion) */}
+                <div className="rounded-lg border border-light-admin-border bg-light-admin-surface p-3 flex flex-col gap-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-semibold">
+                        Chạy 1-click bằng AI CLI (tự động nhập kết quả khi xong)
+                      </span>
+                      <span className="ml-2 text-[11px] text-light-admin-on-surface-variant">
+                        {runnableProviders.filter((p) => p.authenticated).length}{" "}
+                        CLI đã đăng nhập
+                      </span>
+                    </div>
+                    <Link
+                      href="/admin/cli"
+                      className="text-primary hover:underline font-medium"
+                    >
+                      Quản lý &amp; Đăng nhập CLI →
+                    </Link>
+                  </div>
+
+                  {selected.status === "pending" && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={selectedProviderId}
+                        onChange={(e) => setSelectedProviderId(e.target.value)}
+                        className="rounded border border-light-admin-border bg-light-surface-card px-2.5 py-1.5 text-xs"
+                      >
+                        {cliProviders.map((p) => (
+                          <option
+                            key={p.id}
+                            value={p.id}
+                            disabled={!p.installed || !p.enabled}
+                          >
+                            {p.display_name}
+                            {!p.installed
+                              ? " (Chưa cài)"
+                              : p.authenticated
+                                ? " ✓ Đã đăng nhập"
+                                : " (Chưa đăng nhập)"}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={cliModelOverride}
+                        onChange={(e) => setCliModelOverride(e.target.value)}
+                        placeholder="Model tùy chọn (để trống = mặc định)"
+                        className="rounded border border-light-admin-border bg-light-surface-card px-2.5 py-1.5 font-code text-xs w-56"
+                      />
+                      <button
+                        type="button"
+                        disabled={
+                          startingCLI ||
+                          runnableProviders.length === 0 ||
+                          activeRun?.status === "queued" ||
+                          activeRun?.status === "running" ||
+                          activeRun?.status === "importing"
+                        }
+                        onClick={handleRunWithCLI}
+                        className="px-3.5 py-1.5 rounded bg-primary text-on-primary font-semibold disabled:opacity-40"
+                      >
+                        {startingCLI
+                          ? "Đang gửi..."
+                          : activeRun?.status === "running" ||
+                              activeRun?.status === "queued" ||
+                              activeRun?.status === "importing"
+                            ? "CLI đang chạy..."
+                            : "Chạy bằng CLI"}
+                      </button>
+                      {(activeRun?.status === "queued" ||
+                        activeRun?.status === "running") && (
+                        <button
+                          type="button"
+                          onClick={handleCancelCLIRun}
+                          className="px-2.5 py-1.5 rounded border border-danger text-danger font-medium"
+                        >
+                          Hủy chạy
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {activeRun && (
+                    <div className="flex flex-col gap-1.5 border-t border-light-admin-border pt-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="font-code font-semibold">
+                          {activeRun.command_summary} · trạng thái:{" "}
+                          <span
+                            className={
+                              activeRun.status === "completed"
+                                ? "text-success"
+                                : activeRun.status === "failed" ||
+                                    activeRun.status === "canceled"
+                                  ? "text-danger"
+                                  : "text-primary"
+                            }
+                          >
+                            {activeRun.status}
+                          </span>
+                        </span>
+                        {activeRun.status === "failed" &&
+                          activeRun.raw_output && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPastedOutput(activeRun.raw_output)
+                              }
+                              className="text-primary hover:underline font-medium"
+                            >
+                              Đưa output vào ô dán bên dưới ↓
+                            </button>
+                          )}
+                      </div>
+                      <pre className="max-h-40 overflow-auto rounded bg-[#141414] text-[#F3F1EC] p-2.5 font-code text-[11px] whitespace-pre-wrap">
+                        {activeRun.log_output || "Đang chờ phản hồi từ CLI..."}
+                      </pre>
+                    </div>
+                  )}
                 </div>
 
                 {/* Prompt Pack Preview */}

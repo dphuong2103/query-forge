@@ -23,6 +23,8 @@ interface GuideSnapshot {
   pendingHandoffJobs: number;
   stepModes: Record<string, "handoff" | "api">;
   pendingByStep: Record<string, number>;
+  authenticatedCLIs: string[];
+  installedCLIs: number;
 }
 
 async function loadLiveSnapshot(): Promise<GuideSnapshot> {
@@ -42,6 +44,7 @@ async function loadLiveSnapshot(): Promise<GuideSnapshot> {
     articlesRes,
     jobsRes,
     handoffRes,
+    cliRes,
   ] = await Promise.all([
     fetch(`${INTERNAL_API_URL}/api/admin/sites`, {
       headers,
@@ -68,6 +71,10 @@ async function loadLiveSnapshot(): Promise<GuideSnapshot> {
       cache: "no-store",
     }).catch(() => null),
     fetch(`${INTERNAL_API_URL}/api/admin/handoff/jobs`, {
+      headers,
+      cache: "no-store",
+    }).catch(() => null),
+    fetch(`${INTERNAL_API_URL}/api/admin/cli/providers`, {
       headers,
       cache: "no-store",
     }).catch(() => null),
@@ -157,6 +164,21 @@ async function loadLiveSnapshot(): Promise<GuideSnapshot> {
     qa: "handoff",
   };
 
+  const cliProviders =
+    cliRes && cliRes.ok
+      ? ((await cliRes.json()) as {
+          providers?: Array<{
+            display_name: string;
+            installed: boolean;
+            authenticated: boolean;
+          }>;
+        }).providers || []
+      : [];
+  const authenticatedCLIs = cliProviders
+    .filter((p) => p.installed && p.authenticated)
+    .map((p) => p.display_name);
+  const installedCLIs = cliProviders.filter((p) => p.installed).length;
+
   return {
     site,
     pendingComments,
@@ -171,6 +193,8 @@ async function loadLiveSnapshot(): Promise<GuideSnapshot> {
     pendingHandoffJobs,
     stepModes,
     pendingByStep,
+    authenticatedCLIs,
+    installedCLIs,
   };
 }
 
@@ -328,6 +352,12 @@ export default async function AdminGuidePage() {
               </p>
             </div>
             <div className="flex items-center gap-2 text-xs">
+              <Link
+                href="/admin/cli"
+                className="px-2.5 py-1 rounded border border-light-admin-border hover:border-primary font-medium"
+              >
+                AI CLI ({s.authenticatedCLIs.length}/{s.installedCLIs} sẵn sàng)
+              </Link>
               <Link
                 href="/admin/settings"
                 className="px-2.5 py-1 rounded border border-light-admin-border hover:border-primary font-medium"
