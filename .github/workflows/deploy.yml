@@ -1,0 +1,122 @@
+name: Deploy to Production VPS
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "README.md"
+      - "docs/**"
+      - "openspec/**"
+      - "stitch_tech_editorial_seo_platform/**"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-prod-query-forge
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  GO_IMAGE: ghcr.io/${{ github.repository_owner }}/query-forge-go
+  WEB_IMAGE: ghcr.io/${{ github.repository_owner }}/query-forge-web
+
+jobs:
+  build-and-push:
+    name: Build & Push Docker Images (GHCR)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lowercase repository owner for GHCR tags
+        id: meta
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "go_image=ghcr.io/${OWNER}/query-forge-go" >> "$GITHUB_OUTPUT"
+          echo "web_image=ghcr.io/${OWNER}/query-forge-web" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Go image (api/worker/migrate/seed)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/go.Dockerfile
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.go_image }}:latest
+            ${{ steps.meta.outputs.go_image }}:${{ github.sha }}
+          cache-from: type=gha,scope=go
+          cache-to: type=gha,scope=go,mode=max
+
+      - name: Build and push Web image (Next.js standalone)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./web
+          file: docker/web.Dockerfile
+          push: true
+          build-args: |
+            INTERNAL_API_URL=http://api:8080
+            NEXT_PUBLIC_SITE_URL=https://hoidungcho.com
+            NEXT_PUBLIC_TURNSTILE_SITE_KEY=${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '' }}
+          tags: |
+            ${{ steps.meta.outputs.web_image }}:latest
+            ${{ steps.meta.outputs.web_image }}:${{ github.sha }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+
+    outputs:
+      go_image: ${{ steps.meta.outputs.go_image }}
+      web_image: ${{ steps.meta.outputs.web_image }}
+
+  deploy:
+    name: Deploy QueryForge to PRD VPS (14.225.211.50)
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure SSH key
+        env:
+          PRD_SSH_PRIVATE_KEY: ${{ secrets.PRD_SSH_PRIVATE_KEY }}
+        run: |
+          if [ -z "$PRD_SSH_PRIVATE_KEY" ]; then
+            echo "::error::Missing required GitHub secret PRD_SSH_PRIVATE_KEY"
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$PRD_SSH_PRIVATE_KEY" > ~/.ssh/prd_key
+          chmod 600 ~/.ssh/prd_key
+          ssh-keyscan -H "${{ secrets.PRD_HOST || '14.225.211.50' }}" >> ~/.ssh/known_hosts
+
+      - name: Sync compose & deploy script to /opt/query-forge
+        env:
+          PRD_HOST: ${{ secrets.PRD_HOST || '14.225.211.50' }}
+          PRD_USER: ${{ secrets.PRD_USER || 'root' }}
+        run: |
+          ssh -i ~/.ssh/prd_key "${PRD_USER}@${PRD_HOST}" "mkdir -p /opt/query-forge/scripts"
+          scp -i ~/.ssh/prd_key docker-compose.prod.yml "${PRD_USER}@${PRD_HOST}:/opt/query-forge/docker-compose.prod.yml"
+          scp -i ~/.ssh/prd_key scripts/deploy-prod.sh "${PRD_USER}@${PRD_HOST}:/opt/query-forge/scripts/deploy-prod.sh"
+          ssh -i ~/.ssh/prd_key "${PRD_USER}@${PRD_HOST}" "chmod +x /opt/query-forge/scripts/deploy-prod.sh"
+
+      - name: Pull images & roll out query-forge stack only
+        env:
+          PRD_HOST: ${{ secrets.PRD_HOST || '14.225.211.50' }}
+          PRD_USER: ${{ secrets.PRD_USER || 'root' }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_PASS: ${{ secrets.GHCR_PULL_TOKEN || secrets.GITHUB_TOKEN }}
+          GO_IMAGE: ${{ needs.build-and-push.outputs.go_image }}:${{ github.sha }}
+          WEB_IMAGE: ${{ needs.build-and-push.outputs.web_image }}:${{ github.sha }}
+        run: |
+          printf '%s' "$GHCR_PASS" | ssh -i ~/.ssh/prd_key "${PRD_USER}@${PRD_HOST}" \
+            "docker login ghcr.io -u '${GHCR_USER}' --password-stdin && GO_IMAGE='${GO_IMAGE}' WEB_IMAGE='${WEB_IMAGE}' /opt/query-forge/scripts/deploy-prod.sh"

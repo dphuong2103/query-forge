@@ -1,0 +1,89 @@
+name: query-forge
+
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: query-forge-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-queryforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-queryforge}
+    volumes:
+      - query-forge-pgdata:/var/lib/postgresql/data
+    networks:
+      - query-forge-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-queryforge} -d ${POSTGRES_DB:-queryforge}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  api:
+    image: ${GO_IMAGE:-ghcr.io/dphuong2103/query-forge-go:latest}
+    container_name: query-forge-api
+    restart: unless-stopped
+    command: ["/app/api"]
+    env_file:
+      - .env
+    environment:
+      APP_ENV: production
+      API_ADDR: 0.0.0.0:8080
+      DATABASE_URL: postgres://${POSTGRES_USER:-queryforge}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-queryforge}?sslmode=disable
+      MEDIA_LOCAL_DIR: /app/data/uploads
+      WEB_REVALIDATE_URL: http://web:8000/api/revalidate
+    volumes:
+      - query-forge-uploads:/app/data/uploads
+    networks:
+      - query-forge-internal
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    image: ${GO_IMAGE:-ghcr.io/dphuong2103/query-forge-go:latest}
+    container_name: query-forge-worker
+    restart: unless-stopped
+    command: ["/app/worker"]
+    env_file:
+      - .env
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgres://${POSTGRES_USER:-queryforge}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-queryforge}?sslmode=disable
+      WEB_REVALIDATE_URL: http://web:8000/api/revalidate
+    networks:
+      - query-forge-internal
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    image: ${WEB_IMAGE:-ghcr.io/dphuong2103/query-forge-web:latest}
+    container_name: query-forge-web
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      HOSTNAME: 0.0.0.0
+      PORT: 8000
+      INTERNAL_API_URL: http://api:8080
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://hoidungcho.com}
+    ports:
+      - "127.0.0.1:8100:8000"
+    networks:
+      - query-forge-internal
+      - nginx-network
+    depends_on:
+      - api
+
+volumes:
+  query-forge-pgdata:
+    name: query-forge-pgdata
+  query-forge-uploads:
+    name: query-forge-uploads
+
+networks:
+  query-forge-internal:
+    name: query-forge-internal
+  nginx-network:
+    external: true

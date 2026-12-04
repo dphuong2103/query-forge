@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  go-test:
+    name: Go Test & Race Check
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: queryforge
+          POSTGRES_PASSWORD: queryforge_ci_password
+          POSTGRES_DB: queryforge
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://queryforge:queryforge_ci_password@127.0.0.1:5432/queryforge?sslmode=disable
+      BOOTSTRAP_ADMIN_EMAIL: admin@hoidungcho.com
+      BOOTSTRAP_ADMIN_PASSWORD: ci-strong-password-123
+      BOOTSTRAP_ADMIN_NAME: Minh Hoàng
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run database migrations
+        run: go run ./cmd/migrate up
+
+      - name: Run idempotent seed
+        run: go run ./cmd/seed
+
+      - name: Run Go test suite (-race)
+        run: go test -race -count=1 ./cmd/... ./internal/...
+
+  web-build:
+    name: Next.js Typecheck, Lint & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Production standalone build
+        env:
+          NEXT_PUBLIC_SITE_URL: https://hoidungcho.com
+        run: npm run build

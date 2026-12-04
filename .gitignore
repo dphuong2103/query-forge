@@ -1,7 +1,11 @@
-# Environment
+# Environment & Keys (NEVER commit)
 .env
 .env.local
 .env.*.local
+personal
+personal.pub
+*.pem
+*.key
 
 # Go
 /bin/
