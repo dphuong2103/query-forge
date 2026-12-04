@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import SafeMarkdown from "@/components/SafeMarkdown";
 import ArticleMediaPanel from "@/components/ArticleMediaPanel";
+import { ARTICLE_VERIFICATION_CHECKLIST } from "@/lib/admin-guide-data";
 
 export interface InternalLinkSuggestion {
   title: string;
@@ -645,26 +646,7 @@ export default function ArticlesClient({
                   <div className="font-semibold">
                     Checklist kiểm chứng biên tập (Bắt buộc)
                   </div>
-                  {(
-                    [
-                      [
-                        "sources_verified",
-                        "Đã đối chiếu các bước kỹ thuật trực tiếp với tài liệu chính thức",
-                      ],
-                      [
-                        "no_fake_testing",
-                        "Không có tuyên bố bịa đặt trải nghiệm thử nghiệm sản phẩm vật lý",
-                      ],
-                      [
-                        "natural_vietnamese",
-                        "Tiếng Việt tự nhiên, không văn phong dịch máy hoặc lan man",
-                      ],
-                      [
-                        "scope_verified",
-                        "Đã kiểm tra rõ Phạm vi & Giới hạn và công khai liên kết tiếp thị",
-                      ],
-                    ] as const
-                  ).map(([key, label]) => (
+                  {ARTICLE_VERIFICATION_CHECKLIST.map(({ key, label }) => (
                     <label
                       key={key}
                       className="flex items-start gap-2 cursor-pointer"

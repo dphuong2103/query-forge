@@ -6,7 +6,8 @@
     "dev": "next dev -H 127.0.0.1 -p 8000",
     "build": "next build",
     "start": "next start -H 127.0.0.1 -p 8000",
-    "lint": "next lint",
+    "lint": "next lint && node scripts/check-admin-guide.mjs",
+    "check:guide": "node scripts/check-admin-guide.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

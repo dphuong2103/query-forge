@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import type { ClusterRecord, SiteWithSettings } from "@/lib/api";
 
 interface Props {
@@ -61,15 +62,23 @@ export default function AdminOverviewClient({
         <h1 className="font-headline text-xl font-semibold">
           Tổng quan nền tảng
         </h1>
-        <span
-          className={`px-3 py-1 rounded-full text-xs font-medium border ${
-            backendHealthy
-              ? "bg-success-container text-on-success-container border-success"
-              : "bg-danger-container text-on-danger-container border-danger"
-          }`}
-        >
-          {backendHealthy ? "API & DB: Sẵn sàng" : "API / DB: Không kết nối"}
-        </span>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/admin/guide"
+            className="px-3 py-1 rounded border border-light-admin-border text-xs font-medium hover:border-primary"
+          >
+            Hướng dẫn vận hành →
+          </Link>
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-medium border ${
+              backendHealthy
+                ? "bg-success-container text-on-success-container border-success"
+                : "bg-danger-container text-on-danger-container border-danger"
+            }`}
+          >
+            {backendHealthy ? "API & DB: Sẵn sàng" : "API / DB: Không kết nối"}
+          </span>
+        </div>
       </header>
 
       <main className="flex-1 p-gutter-lg flex flex-col gap-gutter-lg">

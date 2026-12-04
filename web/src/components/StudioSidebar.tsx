@@ -2,42 +2,13 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { ADMIN_NAV_GROUPS } from "@/lib/admin-guide-data";
 
 interface StudioSidebarProps {
   adminName: string;
   adminRole: string;
   siteLabel: string;
 }
-
-const navGroups = [
-  {
-    label: "Pipeline",
-    items: [
-      { href: "/admin", label: "Tổng quan" },
-      { href: "/admin/sources", label: "Nguồn dữ liệu" },
-      { href: "/admin/topics", label: "Chủ đề & SEO" },
-      { href: "/admin/clusters", label: "Hiệu quả theo cụm" },
-      { href: "/admin/handoff", label: "Handoff LLM" },
-      { href: "/admin/research", label: "Báo cáo nghiên cứu" },
-    ],
-  },
-  {
-    label: "Biên tập",
-    items: [
-      { href: "/admin/articles", label: "Bài viết & Duyệt" },
-      { href: "/admin/comments", label: "Bình luận & Duyệt" },
-      { href: "/admin/schedule", label: "Lịch xuất bản" },
-    ],
-  },
-  {
-    label: "Vận hành",
-    items: [
-      { href: "/admin/jobs", label: "Hàng đợi Jobs" },
-      { href: "/admin/costs", label: "AI & Chi phí" },
-      { href: "/admin/settings", label: "Cấu hình" },
-    ],
-  },
-];
 
 export default function StudioSidebar({
   adminName,
@@ -79,7 +50,7 @@ export default function StudioSidebar({
         </div>
 
         <nav aria-label="Điều hướng quản trị" className="flex flex-col gap-gutter-lg">
-          {navGroups.map((group) => (
+          {ADMIN_NAV_GROUPS.map((group) => (
             <div key={group.label} className="flex flex-col gap-1">
               <span className="px-2 text-[11px] font-semibold uppercase tracking-wider text-light-admin-on-surface-variant">
                 {group.label}
