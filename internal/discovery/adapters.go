@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"net/url"
 	"strings"
@@ -113,7 +114,7 @@ func (a *StackExchangeAdapter) Collect(ctx context.Context, cfg map[string]any) 
 			out = append(out, CollectedItem{
 				ExternalID: fmt.Sprintf("se_%s_%d", seSite, item.QuestionID),
 				SourceURL:  item.Link,
-				Title:      strings.TrimSpace(item.Title),
+				Title:      cleanHTMLText(item.Title),
 				Language:   "en",
 				Engagement: map[string]any{
 					"score":      item.Score,
@@ -195,7 +196,7 @@ func (a *GitHubAdapter) Collect(ctx context.Context, cfg map[string]any) ([]Coll
 			out = append(out, CollectedItem{
 				ExternalID: fmt.Sprintf("gh_%d", issue.ID),
 				SourceURL:  issue.HTMLURL,
-				Title:      strings.TrimSpace(issue.Title),
+				Title:      cleanHTMLText(issue.Title),
 				Language:   "en",
 				Engagement: map[string]any{
 					"comments":  issue.Comments,
@@ -285,7 +286,7 @@ func (a *YouTubeAdapter) Collect(ctx context.Context, cfg map[string]any) ([]Col
 
 		exp := nowFn().UTC().Add(30 * 24 * time.Hour)
 		for _, item := range payload.Items {
-			text := strings.TrimSpace(item.Snippet.TopLevelComment.Snippet.TextDisplay)
+			text := cleanHTMLText(item.Snippet.TopLevelComment.Snippet.TextDisplay)
 			if !strings.Contains(text, "?") && len([]rune(text)) < 20 {
 				continue
 			}
@@ -393,7 +394,7 @@ func (a *DataForSEOVNAdapter) Collect(ctx context.Context, cfg map[string]any) (
 		for _, task := range payload.Tasks {
 			for _, res := range task.Result {
 				for _, item := range res.Items {
-					s := strings.TrimSpace(item.Suggestion)
+					s := cleanHTMLText(item.Suggestion)
 					if s == "" {
 						continue
 					}
@@ -433,6 +434,13 @@ func stringSlice(v any) []string {
 	default:
 		return nil
 	}
+}
+
+func cleanHTMLText(s string) string {
+	// Unescape twice to handle occasionally double-encoded API payloads (e.g. &amp;quot;).
+	out := html.UnescapeString(html.UnescapeString(s))
+	out = strings.ReplaceAll(out, "\u00a0", " ")
+	return strings.TrimSpace(out)
 }
 
 func truncateRunes(s string, max int) string {

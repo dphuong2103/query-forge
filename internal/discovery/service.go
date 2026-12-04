@@ -186,6 +186,10 @@ func (s *Service) RunCollection(ctx context.Context, sourceID uuid.UUID) (int, e
 }
 
 func (s *Service) IngestItem(ctx context.Context, siteID, sourceID, clusterID uuid.UUID, item CollectedItem, canonicalVI string) (sqlc.RawItem, sqlc.Topic, error) {
+	item.Title = cleanHTMLText(item.Title)
+	item.ExcerptSanitized = cleanHTMLText(item.ExcerptSanitized)
+	canonicalVI = cleanHTMLText(canonicalVI)
+
 	engBytes, _ := json.Marshal(item.Engagement)
 	var exp pgtype.Timestamptz
 	if item.ExpiresAt != nil {

@@ -92,3 +92,11 @@ func TestRedditCommercialLicenseGuard(t *testing.T) {
 		t.Fatalf("expected disabling to be allowed, got %v", err)
 	}
 }
+
+func TestCleanHTMLTextUnescapesEntities(t *testing.T) {
+	in := `Using &quot;send as&quot; &amp; haven&#39;t fixed &amp;quot;-all&amp;quot;`
+	want := `Using "send as" & haven't fixed "-all"`
+	if got := cleanHTMLText(in); got != want {
+		t.Fatalf("cleanHTMLText(%q) = %q, want %q", in, got, want)
+	}
+}

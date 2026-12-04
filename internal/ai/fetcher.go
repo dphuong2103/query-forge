@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	stdhtml "html"
 	"io"
 	"net"
 	"net/http"
@@ -155,9 +156,11 @@ func (f *SafeFetcher) Fetch(ctx context.Context, rawURL string) (FetchedSource, 
 	}, nil
 }
 
-func ExtractPlainText(html string) string {
-	cleaned := scriptRe.ReplaceAllString(html, " ")
+func ExtractPlainText(rawHTML string) string {
+	cleaned := scriptRe.ReplaceAllString(rawHTML, " ")
 	cleaned = tagRe.ReplaceAllString(cleaned, " ")
+	cleaned = stdhtml.UnescapeString(cleaned)
+	cleaned = strings.ReplaceAll(cleaned, "\u00a0", " ")
 	return strings.TrimSpace(wsRe.ReplaceAllString(cleaned, " "))
 }
 
@@ -167,10 +170,12 @@ func FrameUntrustedContent(sourceURL, extractedText string) string {
 
 var titleTagRe = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 
-func extractHTMLTitle(html, fallback string) string {
-	m := titleTagRe.FindStringSubmatch(html)
+func extractHTMLTitle(rawHTML, fallback string) string {
+	m := titleTagRe.FindStringSubmatch(rawHTML)
 	if len(m) == 2 {
-		t := strings.TrimSpace(wsRe.ReplaceAllString(m[1], " "))
+		t := stdhtml.UnescapeString(m[1])
+		t = strings.ReplaceAll(t, "\u00a0", " ")
+		t = strings.TrimSpace(wsRe.ReplaceAllString(t, " "))
 		if t != "" {
 			return t
 		}
