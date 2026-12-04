@@ -383,6 +383,87 @@ func ParseAndValidateDraftMarkdown(jobID, expectedTopicID uuid.UUID, allowedURLs
 	return out, nil
 }
 
+// ParseArticleRevisionMarkdown parses an AI-revised article (YAML front-matter + Markdown +
+// optional ## Claims-to-Sources table), supporting structured status=insufficient_data escalation.
+func ParseArticleRevisionMarkdown(raw string, allowNewOfficialURLs bool, existingAllowedURLs []string) (ParsedDraft, error) {
+	var out ParsedDraft
+
+	var probe struct {
+		Status          string `json:"status"`
+		Reason          string `json:"reason"`
+		SuggestedAction string `json:"suggested_action"`
+	}
+	if err := json.Unmarshal([]byte(stripCodeFence(raw)), &probe); err == nil && probe.Status != "" {
+		if naErr := checkAIStatus(probe.Status, probe.Reason, probe.SuggestedAction); naErr != nil {
+			return out, naErr
+		}
+	}
+
+	text := stripMarkdownWrapper(raw)
+	fmText, bodyAll, ok := splitYAMLFrontmatter(text)
+	if !ok {
+		return out, &ValidationError{Errors: []string{"Bản sửa từ AI thiếu YAML front-matter (phải mở đầu và kết thúc bằng ---)"}}
+	}
+	fm := parseSimpleYAML(fmText)
+	if naErr := checkAIStatus(fm["status"], fm["reason"], fm["suggested_action"]); naErr != nil {
+		return out, naErr
+	}
+
+	out.Slug = strings.TrimSpace(fm["slug"])
+	out.Title = strings.TrimSpace(fm["title"])
+	out.MetaTitle = strings.TrimSpace(fm["meta_title"])
+	out.MetaDescription = strings.TrimSpace(fm["meta_description"])
+	out.DirectAnswer = strings.TrimSpace(fm["direct_answer"])
+	out.ScopeLimitations = strings.TrimSpace(fm["scope_limitations"])
+	out.Tags = parseYAMLList(fm["tags"])
+
+	cleanBody, claims, _ := extractClaimsToSourcesTable(bodyAll)
+	out.BodyMarkdown = strings.TrimSpace(cleanBody)
+	out.ClaimsToSources = claims
+
+	var errs []string
+	if out.Title == "" {
+		errs = append(errs, "thiếu trường title trong front-matter")
+	}
+	if out.DirectAnswer == "" {
+		errs = append(errs, "thiếu trường direct_answer trong front-matter")
+	}
+	if out.BodyMarkdown == "" {
+		errs = append(errs, "nội dung bài viết không được để trống")
+	}
+
+	allowedSet := makeAllowedURLSet(existingAllowedURLs)
+	seen := map[string]bool{}
+	for i, c := range claims {
+		u := strings.TrimSpace(c.SourceURL)
+		if u == "" {
+			continue
+		}
+		parsedURL, uErr := ai.ValidateExternalURL(u, false)
+		if uErr != nil {
+			errs = append(errs, fmt.Sprintf("Claims-to-Sources[%d] URL không hợp lệ: %q", i, u))
+			continue
+		}
+		if isDisallowedResearchHost(parsedURL.Hostname()) {
+			errs = append(errs, fmt.Sprintf("Claims-to-Sources[%d] URL (%q) là nguồn diễn đàn/MXH, cần tài liệu chính thức", i, u))
+			continue
+		}
+		norm := normalizeURL(u)
+		if !allowNewOfficialURLs && len(allowedSet) > 0 && !allowedSet[norm] {
+			errs = append(errs, fmt.Sprintf("Claims-to-Sources[%d] URL (%q) không nằm trong nguồn nghiên cứu hiện tại", i, u))
+			continue
+		}
+		if !seen[norm] {
+			seen[norm] = true
+			out.CitedURLs = append(out.CitedURLs, u)
+		}
+	}
+	if len(errs) > 0 {
+		return out, &ValidationError{Errors: errs}
+	}
+	return out, nil
+}
+
 // --- 5. QA ---
 
 type QAPayload struct {

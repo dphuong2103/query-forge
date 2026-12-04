@@ -1,12 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ClusterRecord } from "@/lib/api";
 import WorkflowGuideStrip from "@/components/WorkflowGuideStrip";
 import InlineCLIRunner, {
   type InlineCLIRunRow,
 } from "@/components/InlineCLIRunner";
+
+interface E2EStageRecord {
+  stage: string;
+  label: string;
+  status: string;
+  summary?: string;
+}
+
+interface E2ERunRow {
+  id: string;
+  topic_id: string;
+  article_id?: string | null;
+  provider_id: string;
+  status: "running" | "completed" | "needs_attention" | "failed" | "canceled";
+  current_stage: string;
+  stages: E2EStageRecord[];
+  log_output: string;
+  error_message: string;
+}
 
 interface GateResult {
   passed: boolean;
@@ -108,6 +127,8 @@ export default function TopicsClient({
   const [researchJobId, setResearchJobId] = useState<string | null>(null);
   const [researchRun, setResearchRun] = useState<InlineCLIRunRow | null>(null);
   const [startingResearch, setStartingResearch] = useState(false);
+  const [e2eRun, setE2ERun] = useState<E2ERunRow | null>(null);
+  const [startingE2E, setStartingE2E] = useState(false);
 
   const filtered = useMemo(() => {
     return data.topics.filter((t) => {
@@ -129,6 +150,88 @@ export default function TopicsClient({
     () => data.topics.find((t) => t.id === selectedId) || filtered[0] || null,
     [data.topics, selectedId, filtered]
   );
+
+  // Load latest E2E run for the selected topic
+  useEffect(() => {
+    if (!selected?.id) {
+      setE2ERun(null);
+      return;
+    }
+    let active = true;
+    fetch(`/api/admin/topics/${selected.id}/e2e-runs`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { e2e_runs?: E2ERunRow[] } | null) => {
+        if (active) setE2ERun(d?.e2e_runs?.[0] || null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selected?.id]);
+
+  // Poll active E2E run every 2s until finished
+  useEffect(() => {
+    if (!e2eRun || e2eRun.status !== "running") return;
+    const timer = setInterval(async () => {
+      const res = await fetch(`/api/admin/e2e-runs/${e2eRun.id}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const d = (await res.json()) as { e2e_run?: E2ERunRow };
+      if (!d.e2e_run) return;
+      setE2ERun(d.e2e_run);
+      if (d.e2e_run.status === "completed") {
+        setNotice(
+          "✓ Vòng lặp E2E hoàn tất! Bài viết đã sẵn sàng tại mục Bài viết & Duyệt."
+        );
+        void refresh();
+      } else if (d.e2e_run.status === "failed") {
+        setError(d.e2e_run.error_message || "Vòng lặp E2E gặp lỗi");
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [e2eRun]);
+
+  async function handleStartE2E() {
+    if (!selected) return;
+    setError(null);
+    setNotice(null);
+    setStartingE2E(true);
+    try {
+      const urls = researchSourceURLs
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await fetch(`/api/admin/topics/${selected.id}/run-e2e`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source_urls: urls }),
+      });
+      const d = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        e2e_run?: E2ERunRow;
+      };
+      if (!res.ok || !d.e2e_run) {
+        setError(d.error || "Không thể khởi chạy vòng lặp E2E");
+        return;
+      }
+      setE2ERun(d.e2e_run);
+      setNotice(
+        "Đã khởi chạy trọn gói AI (Nghiên cứu → Viết bản nháp → QA). Theo dõi tiến trình bên dưới."
+      );
+    } finally {
+      setStartingE2E(false);
+    }
+  }
+
+  async function handleCancelE2E() {
+    if (!e2eRun) return;
+    const res = await fetch(`/api/admin/e2e-runs/${e2eRun.id}/cancel`, {
+      method: "POST",
+    });
+    const d = (await res.json().catch(() => ({}))) as { e2e_run?: E2ERunRow };
+    if (d.e2e_run) setE2ERun(d.e2e_run);
+  }
 
   async function refresh() {
     const res = await fetch("/api/admin/topics", { cache: "no-store" });
@@ -257,18 +360,28 @@ export default function TopicsClient({
       <main className="flex-1 p-gutter-lg flex flex-col gap-gutter-lg">
         <WorkflowGuideStrip current="topics" />
 
-        <div className="rounded-lg border border-light-admin-border bg-light-surface-card px-4 py-2.5 text-xs text-light-admin-on-surface-variant leading-relaxed">
-          <strong className="text-light-admin-on-surface">
-            Cách dùng nhanh:
-          </strong>{" "}
-          Chọn 1 câu hỏi đáng viết → nhấn{" "}
-          <strong className="text-light-admin-on-surface">Duyệt chủ đề</strong> →
-          nhấn{" "}
-          <strong className="text-light-admin-on-surface">
-            AI tự tìm tài liệu &amp; Nghiên cứu
-          </strong>{" "}
-          và chạy Codex/Claude/Gemini ngay tại đây (AI tự tìm web &amp; đọc tài
-          liệu chính thức, bạn không cần tự tìm link).
+        <div className="rounded-lg border border-light-admin-border bg-light-surface-card px-4 py-2.5 text-xs text-light-admin-on-surface-variant flex flex-wrap items-center justify-between gap-2 leading-relaxed">
+          <span>
+            <strong className="text-light-admin-on-surface">
+              Quy trình nhanh 2 bước:
+            </strong>{" "}
+            Chọn 1 chủ đề → nhấn{" "}
+            <strong className="text-light-admin-on-surface">
+              ⚡ Chạy trọn gói AI (E2E)
+            </strong>{" "}
+            → AI tự duyệt, tìm tài liệu gốc, viết bài tiếng Việt &amp; QA → bạn
+            chỉ cần vào{" "}
+            <strong className="text-light-admin-on-surface">
+              Bài viết &amp; Duyệt
+            </strong>{" "}
+            để góp ý AI sửa thêm (nếu muốn) rồi bấm Duyệt &amp; Xuất bản.
+          </span>
+          <Link
+            href="/admin/cli#loop-config"
+            className="text-primary hover:underline font-semibold shrink-0"
+          >
+            Cấu hình Loop &amp; Prompt ⚙
+          </Link>
         </div>
 
         {notice && (
@@ -617,11 +730,122 @@ export default function TopicsClient({
                     </button>
                   </div>
 
+                  {/* Primary 1-Click E2E Loop Action */}
+                  <div className="rounded-lg border-2 border-primary bg-primary-container/40 p-3 flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-light-admin-on-surface">
+                        Chạy trọn gói AI (E2E)
+                      </span>
+                      <Link
+                        href="/admin/cli#loop-config"
+                        className="text-[11px] text-primary hover:underline font-medium"
+                      >
+                        Chỉnh Prompt &amp; Loop ⚙
+                      </Link>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={
+                        ymylBlocked ||
+                        startingE2E ||
+                        e2eRun?.status === "running"
+                      }
+                      onClick={handleStartE2E}
+                      className="w-full py-2.5 rounded bg-primary text-on-primary text-xs font-semibold disabled:opacity-40"
+                    >
+                      {ymylBlocked
+                        ? "Bị chặn tự động (YMYL)"
+                        : startingE2E
+                          ? "Đang khởi chạy..."
+                          : e2eRun?.status === "running"
+                            ? "Đang chạy trọn gói E2E..."
+                            : "⚡ Chạy trọn gói AI (Nghiên cứu → Viết bài → QA)"}
+                    </button>
+
+                    {e2eRun && (
+                      <div className="flex flex-col gap-2 border-t border-light-admin-border pt-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-code text-[11px] font-semibold">
+                            {e2eRun.provider_id} · {e2eRun.status}
+                          </span>
+                          {e2eRun.status === "running" && (
+                            <button
+                              type="button"
+                              onClick={handleCancelE2E}
+                              className="text-[11px] text-danger hover:underline font-medium"
+                            >
+                              Hủy chạy
+                            </button>
+                          )}
+                        </div>
+                        <ul className="flex flex-col gap-1">
+                          {(e2eRun.stages || []).map((st) => (
+                            <li
+                              key={st.stage}
+                              className="flex items-center justify-between gap-2 text-[11px]"
+                            >
+                              <span>{st.label}</span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded font-code text-[10px] font-semibold ${
+                                  st.status === "completed"
+                                    ? "bg-success-container text-on-success-container"
+                                    : st.status === "running"
+                                      ? "bg-primary-container text-on-primary-container"
+                                      : st.status === "needs_attention"
+                                        ? "bg-amber-container text-on-amber-container"
+                                        : st.status === "failed"
+                                          ? "bg-danger-container text-on-danger-container"
+                                          : "bg-light-admin-surface text-light-admin-on-surface-variant"
+                                }`}
+                              >
+                                {st.summary || st.status}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+
+                        {e2eRun.status === "needs_attention" && (
+                          <div className="rounded border border-amber-500/40 bg-amber-container px-2.5 py-2 text-[11px] text-on-amber-container">
+                            <strong>⚠️ AI báo thiếu dữ liệu:</strong>{" "}
+                            {e2eRun.error_message}
+                          </div>
+                        )}
+
+                        {e2eRun.status === "completed" && (
+                          <Link
+                            href={
+                              e2eRun.article_id
+                                ? `/admin/articles?article=${e2eRun.article_id}`
+                                : "/admin/articles"
+                            }
+                            className="w-full text-center py-2 rounded bg-success text-on-success font-semibold"
+                          >
+                            Mở bài nháp để Duyệt &amp; Góp ý AI sửa →
+                          </Link>
+                        )}
+
+                        <details open={e2eRun.status === "running"}>
+                          <summary className="cursor-pointer text-[11px] text-light-admin-on-surface-variant">
+                            Xem nhật ký chạy AI
+                          </summary>
+                          <pre className="mt-1 max-h-36 overflow-auto rounded bg-[#141414] text-[#F3F1EC] p-2 font-code text-[10px] whitespace-pre-wrap">
+                            {e2eRun.log_output}
+                          </pre>
+                        </details>
+                      </div>
+                    )}
+                  </div>
+
+                  <details className="border-t border-light-admin-border pt-2">
+                    <summary className="cursor-pointer text-[11px] text-light-admin-on-surface-variant hover:text-light-admin-on-surface">
+                      Điều khiển thủ công từng bước (Duyệt / Nghiên cứu riêng)
+                    </summary>
+                    <div className="mt-2 flex flex-col gap-2">
                   <button
                     type="button"
                     disabled={ymylBlocked || selected.status === "approved"}
                     onClick={() => handleApprove(selected.id)}
-                    className="w-full py-2 rounded bg-primary text-on-primary text-xs font-semibold disabled:opacity-40"
+                    className="w-full py-2 rounded border border-primary text-primary text-xs font-semibold disabled:opacity-40"
                   >
                     {ymylBlocked
                       ? "Bị chặn tự động (YMYL)"
@@ -705,6 +929,8 @@ export default function TopicsClient({
                       )}
                     </div>
                   )}
+                    </div>
+                  </details>
                 </div>
               </>
             )}

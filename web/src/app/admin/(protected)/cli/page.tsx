@@ -4,6 +4,7 @@ import CLIRunnerClient, {
   type CLIProviderView,
   type CLISettingsView,
   type InstalledSkillView,
+  type LoopConfigView,
 } from "@/components/CLIRunnerClient";
 
 export const dynamic = "force-dynamic";
@@ -15,10 +16,17 @@ export default async function AdminCLIPage() {
     .map((c) => `${c.name}=${c.value}`)
     .join("; ");
 
-  const res = await fetch(`${INTERNAL_API_URL}/api/admin/cli/providers`, {
-    headers: { Cookie: cookieHeader },
-    cache: "no-store",
-  }).catch(() => null);
+  const headers = { Cookie: cookieHeader };
+  const [res, loopRes] = await Promise.all([
+    fetch(`${INTERNAL_API_URL}/api/admin/cli/providers`, {
+      headers,
+      cache: "no-store",
+    }).catch(() => null),
+    fetch(`${INTERNAL_API_URL}/api/admin/cli/loop-config`, {
+      headers,
+      cache: "no-store",
+    }).catch(() => null),
+  ]);
 
   const payload =
     res && res.ok
@@ -29,6 +37,14 @@ export default async function AdminCLIPage() {
         })
       : {};
 
+  const loopPayload =
+    loopRes && loopRes.ok
+      ? ((await loopRes.json()) as {
+          config?: LoopConfigView;
+          defaults?: LoopConfigView;
+        })
+      : {};
+
   return (
     <CLIRunnerClient
       initialProviders={payload.providers || []}
@@ -36,6 +52,8 @@ export default async function AdminCLIPage() {
         payload.settings || { auto_run_cli: true, default_cli_provider: "" }
       }
       initialSkills={payload.installed_skills || []}
+      initialLoopConfig={loopPayload.config}
+      defaultLoopConfig={loopPayload.defaults}
     />
   );
 }

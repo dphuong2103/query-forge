@@ -108,6 +108,28 @@ func (s *Service) CreateJob(ctx context.Context, in CreateJobInput) (sqlc.LlmHan
 	}); err == nil {
 		sysPrompt = pv.SystemPrompt
 	}
+	// Overlay live editable loop prompt from cli_loop_config when configured in Admin.
+	if s.pool != nil {
+		var col string
+		switch step {
+		case StepResearch:
+			col = "research_prompt"
+		case StepDraft:
+			col = "draft_prompt"
+		case StepQA:
+			col = "qa_prompt"
+		}
+		if col != "" {
+			var customPrompt string
+			if err := s.pool.QueryRow(ctx, "SELECT "+col+" FROM cli_loop_config WHERE id = 1").Scan(&customPrompt); err == nil && strings.TrimSpace(customPrompt) != "" {
+				if strings.TrimSpace(sysPrompt) != "" {
+					sysPrompt = strings.TrimSpace(sysPrompt) + "\n\n" + strings.TrimSpace(customPrompt)
+				} else {
+					sysPrompt = strings.TrimSpace(customPrompt)
+				}
+			}
+		}
+	}
 
 	jobID := uuid.New()
 	entityType := "topic"

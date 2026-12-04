@@ -7,7 +7,12 @@ import ArticlesClient, {
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminArticlesPage() {
+export default async function AdminArticlesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ article?: string }>;
+}) {
+  const sp = await searchParams;
   const cookieStore = await cookies();
   const cookieHeader = cookieStore
     .getAll()
@@ -27,13 +32,21 @@ export default async function AdminArticlesPage() {
 
   const articles: ArticleRow[] =
     articlesRes && articlesRes.ok
-      ? (((await articlesRes.json()) as { articles: ArticleRow[] }).articles || [])
+      ? (((await articlesRes.json()) as { articles: ArticleRow[] }).articles ||
+        [])
       : [];
 
   const reports: ErrorReportRow[] =
     reportsRes && reportsRes.ok
-      ? (((await reportsRes.json()) as { reports: ErrorReportRow[] }).reports || [])
+      ? (((await reportsRes.json()) as { reports: ErrorReportRow[] }).reports ||
+        [])
       : [];
 
-  return <ArticlesClient initialArticles={articles} initialReports={reports} />;
+  return (
+    <ArticlesClient
+      initialArticles={articles}
+      initialReports={reports}
+      initialSelectedId={sp.article || null}
+    />
+  );
 }

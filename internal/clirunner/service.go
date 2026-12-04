@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/orca/query-forge/internal/auth"
+	"github.com/orca/query-forge/internal/db/sqlc"
 	"github.com/orca/query-forge/internal/handoff"
 )
 
@@ -35,6 +36,12 @@ type HandoffImporter interface {
 	ImportResult(ctx context.Context, jobID uuid.UUID, pastedOutput string, importedBy pgtype.UUID) (handoff.ImportResult, error)
 }
 
+type HandoffJobFactory interface {
+	CreateJob(ctx context.Context, in handoff.CreateJobInput) (sqlc.LlmHandoffJob, error)
+	CreateJobForTopic(ctx context.Context, step string, topicID uuid.UUID, createdBy pgtype.UUID) (sqlc.LlmHandoffJob, error)
+	CreateResearchJobForTopic(ctx context.Context, topicID uuid.UUID, sourceURLs []string, createdBy pgtype.UUID) (sqlc.LlmHandoffJob, error)
+}
+
 type CLISettings struct {
 	AutoRunCLI         bool   `json:"auto_run_cli"`
 	DefaultCLIProvider string `json:"default_cli_provider"`
@@ -42,10 +49,11 @@ type CLISettings struct {
 
 type CLIRun struct {
 	ID             uuid.UUID  `json:"id"`
-	HandoffJobID   uuid.UUID  `json:"handoff_job_id"`
+	HandoffJobID   *uuid.UUID `json:"handoff_job_id,omitempty"`
+	ArticleID      *uuid.UUID `json:"article_id,omitempty"`
 	ProviderID     string     `json:"provider_id"`
 	ModelUsed      string     `json:"model_used"`
-	Status         string     `json:"status"` // queued | running | importing | completed | failed | canceled
+	Status         string     `json:"status"` // queued | running | importing | completed | needs_attention | failed | canceled
 	CommandSummary string     `json:"command_summary"`
 	LogOutput      string     `json:"log_output"`
 	RawOutput      string     `json:"raw_output"`
@@ -58,6 +66,7 @@ type CLIRun struct {
 type Service struct {
 	pool     *pgxpool.Pool
 	importer HandoffImporter
+	factory  HandoffJobFactory
 	authMgr  *AuthManager
 	cliHome  string
 	logger   *slog.Logger
@@ -67,6 +76,7 @@ type Service struct {
 
 	mu         sync.Mutex
 	activeRuns map[uuid.UUID]context.CancelFunc
+	activeE2E  map[uuid.UUID]context.CancelFunc
 }
 
 func NewService(pool *pgxpool.Pool, importer HandoffImporter, cliHome string, logger *slog.Logger) *Service {
@@ -76,15 +86,21 @@ func NewService(pool *pgxpool.Pool, importer HandoffImporter, cliHome string, lo
 	if logger == nil {
 		logger = slog.Default()
 	}
+	var factory HandoffJobFactory
+	if f, ok := importer.(HandoffJobFactory); ok {
+		factory = f
+	}
 	return &Service{
 		pool:       pool,
 		importer:   importer,
+		factory:    factory,
 		authMgr:    NewAuthManager(cliHome),
 		cliHome:    cliHome,
 		logger:     logger,
 		timeout:    defaultRunTimeout,
 		runSem:     make(chan struct{}, 1), // max 1 concurrent CLI process to keep VPS CPU/RAM safe
 		activeRuns: make(map[uuid.UUID]context.CancelFunc),
+		activeE2E:  make(map[uuid.UUID]context.CancelFunc),
 	}
 }
 
@@ -486,9 +502,9 @@ func (s *Service) StartRun(ctx context.Context, handoffJobID uuid.UUID, provider
 	err = s.pool.QueryRow(ctx, `
 		INSERT INTO cli_runs (id, handoff_job_id, provider_id, model_used, status, command_summary, log_output, created_by)
 		VALUES ($1, $2, $3, $4, 'queued', $5, $6, $7)
-		RETURNING id, handoff_job_id, provider_id, model_used, status, command_summary, log_output, raw_output, error_message, started_at, finished_at, created_at
+		RETURNING id, handoff_job_id, article_id, provider_id, model_used, status, command_summary, log_output, raw_output, error_message, started_at, finished_at, created_at
 	`, runID, handoffJobID, spec.ID, modelUsed, cmdSummary, "Đang xếp hàng chạy CLI...\n", createdBy).Scan(
-		&run.ID, &run.HandoffJobID, &run.ProviderID, &run.ModelUsed, &run.Status,
+		&run.ID, &run.HandoffJobID, &run.ArticleID, &run.ProviderID, &run.ModelUsed, &run.Status,
 		&run.CommandSummary, &run.LogOutput, &run.RawOutput, &run.ErrorMessage,
 		&run.StartedAt, &run.FinishedAt, &run.CreatedAt,
 	)
@@ -679,11 +695,11 @@ func (s *Service) CancelRun(ctx context.Context, runID uuid.UUID) error {
 func (s *Service) GetRun(ctx context.Context, runID uuid.UUID) (CLIRun, error) {
 	var run CLIRun
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, handoff_job_id, provider_id, model_used, status, command_summary,
+		SELECT id, handoff_job_id, article_id, provider_id, model_used, status, command_summary,
 		       log_output, raw_output, error_message, started_at, finished_at, created_at
 		FROM cli_runs WHERE id = $1
 	`, runID).Scan(
-		&run.ID, &run.HandoffJobID, &run.ProviderID, &run.ModelUsed, &run.Status,
+		&run.ID, &run.HandoffJobID, &run.ArticleID, &run.ProviderID, &run.ModelUsed, &run.Status,
 		&run.CommandSummary, &run.LogOutput, &run.RawOutput, &run.ErrorMessage,
 		&run.StartedAt, &run.FinishedAt, &run.CreatedAt,
 	)
@@ -692,7 +708,7 @@ func (s *Service) GetRun(ctx context.Context, runID uuid.UUID) (CLIRun, error) {
 
 func (s *Service) ListRunsForJob(ctx context.Context, handoffJobID uuid.UUID) ([]CLIRun, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, handoff_job_id, provider_id, model_used, status, command_summary,
+		SELECT id, handoff_job_id, article_id, provider_id, model_used, status, command_summary,
 		       log_output, raw_output, error_message, started_at, finished_at, created_at
 		FROM cli_runs
 		WHERE handoff_job_id = $1
@@ -708,7 +724,7 @@ func (s *Service) ListRunsForJob(ctx context.Context, handoffJobID uuid.UUID) ([
 	for rows.Next() {
 		var run CLIRun
 		if err := rows.Scan(
-			&run.ID, &run.HandoffJobID, &run.ProviderID, &run.ModelUsed, &run.Status,
+			&run.ID, &run.HandoffJobID, &run.ArticleID, &run.ProviderID, &run.ModelUsed, &run.Status,
 			&run.CommandSummary, &run.LogOutput, &run.RawOutput, &run.ErrorMessage,
 			&run.StartedAt, &run.FinishedAt, &run.CreatedAt,
 		); err != nil {

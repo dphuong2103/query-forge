@@ -175,6 +175,8 @@ func NewRouter(deps Dependencies) http.Handler {
 				if deps.CLIRunnerService != nil {
 					protected.Get("/cli/providers", deps.CLIRunnerService.HandleListProviders)
 					protected.Patch("/cli/settings", deps.CLIRunnerService.HandleUpdateSettings)
+					protected.Get("/cli/loop-config", deps.CLIRunnerService.HandleGetLoopConfig)
+					protected.Patch("/cli/loop-config", deps.CLIRunnerService.HandleUpdateLoopConfig)
 					protected.Post("/cli/providers", deps.CLIRunnerService.HandleUpsertProvider)
 					protected.Delete("/cli/providers/{id}", deps.CLIRunnerService.HandleDeleteProvider)
 					protected.Post("/cli/providers/{id}/credentials", deps.CLIRunnerService.HandleSaveCredentials)
@@ -187,6 +189,12 @@ func NewRouter(deps Dependencies) http.Handler {
 					protected.Get("/handoff/jobs/{id}/cli-runs", deps.CLIRunnerService.HandleListJobRuns)
 					protected.Get("/cli/runs/{id}", deps.CLIRunnerService.HandleGetRun)
 					protected.Post("/cli/runs/{id}/cancel", deps.CLIRunnerService.HandleCancelRun)
+					protected.Post("/topics/{id}/run-e2e", deps.CLIRunnerService.HandleStartE2ERun)
+					protected.Get("/topics/{id}/e2e-runs", deps.CLIRunnerService.HandleListTopicE2ERuns)
+					protected.Get("/e2e-runs/{id}", deps.CLIRunnerService.HandleGetE2ERun)
+					protected.Post("/e2e-runs/{id}/cancel", deps.CLIRunnerService.HandleCancelE2ERun)
+					protected.Post("/articles/{id}/revise-ai", deps.CLIRunnerService.HandleStartArticleRevision)
+					protected.Get("/articles/{id}/cli-runs", deps.CLIRunnerService.HandleListArticleRuns)
 				}
 			})
 		})

@@ -1,0 +1,1085 @@
+package clirunner
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/orca/query-forge/internal/ai"
+	"github.com/orca/query-forge/internal/auth"
+	"github.com/orca/query-forge/internal/handoff"
+	"github.com/orca/query-forge/internal/scoring"
+)
+
+type LoopConfig struct {
+	AutoApproveTopic         bool   `json:"auto_approve_topic"`
+	RunResearch              bool   `json:"run_research"`
+	RunDraft                 bool   `json:"run_draft"`
+	RunQA                    bool   `json:"run_qa"`
+	AutoReviseOnQAFail       bool   `json:"auto_revise_on_qa_fail"`
+	MaxQAAutoRevisions       int    `json:"max_qa_auto_revisions"`
+	AllowWebSearchOnRevision bool   `json:"allow_web_search_on_revision"`
+	ResearchPrompt           string `json:"research_prompt"`
+	DraftPrompt              string `json:"draft_prompt"`
+	QAPrompt                 string `json:"qa_prompt"`
+	RevisionPrompt           string `json:"revision_prompt"`
+}
+
+func DefaultLoopConfig() LoopConfig {
+	return LoopConfig{
+		AutoApproveTopic:         true,
+		RunResearch:              true,
+		RunDraft:                 true,
+		RunQA:                    true,
+		AutoReviseOnQAFail:       false,
+		MaxQAAutoRevisions:       1,
+		AllowWebSearchOnRevision: true,
+		ResearchPrompt:           "Ưu tiên tài liệu chính hãng mới nhất (Google Workspace Help, Microsoft Learn, Cloudflare Docs, IETF RFC, Payoneer/Stripe Help). Nêu rõ giới hạn kỹ thuật bằng con số cụ thể và khác biệt theo gói dịch vụ.",
+		DraftPrompt:              "Viết tiếng Việt tự nhiên như kỹ sư giàu kinh nghiệm hướng dẫn đồng nghiệp: đi thẳng vào cách làm, chia bước rõ ràng, có ví dụ cấu hình copy-paste được, không lan man, không giọng dịch máy.",
+		QAPrompt:                 "Kiểm tra nghiêm tính chính xác kỹ thuật, cú pháp lệnh/DNS, đối chiếu chặt với nguồn chính thức và chỉ ra cụ thể từng chỗ cần sửa nếu chưa đạt.",
+		RevisionPrompt:           "Thực hiện chính xác mọi yêu cầu chỉnh sửa của biên tập viên. Giữ văn phong tiếng Việt tự nhiên, gọn gàng của Hỏi Đúng Chỗ và giữ nguyên những phần biên tập viên không yêu cầu thay đổi.",
+	}
+}
+
+type E2EStageRecord struct {
+	Stage   string `json:"stage"`  // approve | research | draft | qa | auto_revise
+	Label   string `json:"label"`
+	Status  string `json:"status"` // pending | running | completed | needs_attention | failed | skipped
+	Summary string `json:"summary,omitempty"`
+}
+
+type E2ERun struct {
+	ID           uuid.UUID        `json:"id"`
+	TopicID      uuid.UUID        `json:"topic_id"`
+	ArticleID    *uuid.UUID       `json:"article_id,omitempty"`
+	ProviderID   string           `json:"provider_id"`
+	Status       string           `json:"status"` // running | completed | needs_attention | failed | canceled
+	CurrentStage string           `json:"current_stage"`
+	Stages       []E2EStageRecord `json:"stages"`
+	LogOutput    string           `json:"log_output"`
+	ErrorMessage string           `json:"error_message"`
+	StartedAt    time.Time        `json:"started_at"`
+	FinishedAt   *time.Time       `json:"finished_at,omitempty"`
+	CreatedAt    time.Time        `json:"created_at"`
+}
+
+func (s *Service) GetLoopConfig(ctx context.Context) LoopConfig {
+	def := DefaultLoopConfig()
+	if s.pool == nil {
+		return def
+	}
+	var cfg LoopConfig
+	var maxRev int16
+	err := s.pool.QueryRow(ctx, `
+		SELECT auto_approve_topic, run_research, run_draft, run_qa,
+		       auto_revise_on_qa_fail, max_qa_auto_revisions, allow_web_search_on_revision,
+		       research_prompt, draft_prompt, qa_prompt, revision_prompt
+		FROM cli_loop_config WHERE id = 1
+	`).Scan(
+		&cfg.AutoApproveTopic, &cfg.RunResearch, &cfg.RunDraft, &cfg.RunQA,
+		&cfg.AutoReviseOnQAFail, &maxRev, &cfg.AllowWebSearchOnRevision,
+		&cfg.ResearchPrompt, &cfg.DraftPrompt, &cfg.QAPrompt, &cfg.RevisionPrompt,
+	)
+	if err != nil {
+		return def
+	}
+	cfg.MaxQAAutoRevisions = int(maxRev)
+	return cfg
+}
+
+func (s *Service) UpdateLoopConfig(ctx context.Context, cfg LoopConfig) (LoopConfig, error) {
+	if cfg.MaxQAAutoRevisions < 0 {
+		cfg.MaxQAAutoRevisions = 0
+	}
+	if cfg.MaxQAAutoRevisions > 2 {
+		cfg.MaxQAAutoRevisions = 2
+	}
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO cli_loop_config (
+			id, auto_approve_topic, run_research, run_draft, run_qa,
+			auto_revise_on_qa_fail, max_qa_auto_revisions, allow_web_search_on_revision,
+			research_prompt, draft_prompt, qa_prompt, revision_prompt, updated_at
+		) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW())
+		ON CONFLICT (id) DO UPDATE SET
+			auto_approve_topic = EXCLUDED.auto_approve_topic,
+			run_research = EXCLUDED.run_research,
+			run_draft = EXCLUDED.run_draft,
+			run_qa = EXCLUDED.run_qa,
+			auto_revise_on_qa_fail = EXCLUDED.auto_revise_on_qa_fail,
+			max_qa_auto_revisions = EXCLUDED.max_qa_auto_revisions,
+			allow_web_search_on_revision = EXCLUDED.allow_web_search_on_revision,
+			research_prompt = EXCLUDED.research_prompt,
+			draft_prompt = EXCLUDED.draft_prompt,
+			qa_prompt = EXCLUDED.qa_prompt,
+			revision_prompt = EXCLUDED.revision_prompt,
+			updated_at = NOW()
+	`,
+		cfg.AutoApproveTopic, cfg.RunResearch, cfg.RunDraft, cfg.RunQA,
+		cfg.AutoReviseOnQAFail, int16(cfg.MaxQAAutoRevisions), cfg.AllowWebSearchOnRevision,
+		strings.TrimSpace(cfg.ResearchPrompt), strings.TrimSpace(cfg.DraftPrompt),
+		strings.TrimSpace(cfg.QAPrompt), strings.TrimSpace(cfg.RevisionPrompt),
+	)
+	if err != nil {
+		return LoopConfig{}, err
+	}
+	return s.GetLoopConfig(ctx), nil
+}
+
+func (s *Service) resolveProviderForLoop(ctx context.Context, requestedID string) (ProviderSpec, string, error) {
+	id := strings.ToLower(strings.TrimSpace(requestedID))
+	if id == "" {
+		cfg := s.GetSettings(ctx)
+		id = cfg.DefaultCLIProvider
+	}
+	views, err := s.ListProviders(ctx)
+	if err != nil {
+		return ProviderSpec{}, "", err
+	}
+	if id != "" {
+		for _, v := range views {
+			if v.ID == id {
+				if !v.Installed {
+					return ProviderSpec{}, "", fmt.Errorf("CLI %s chưa được cài đặt trên máy chủ", v.DisplayName)
+				}
+				return v.ProviderSpec, v.BinaryPath, nil
+			}
+		}
+		return ProviderSpec{}, "", fmt.Errorf("không tìm thấy CLI %q", id)
+	}
+	for _, v := range views {
+		if v.Enabled && v.Installed && v.Authenticated {
+			return v.ProviderSpec, v.BinaryPath, nil
+		}
+	}
+	for _, v := range views {
+		if v.Enabled && v.Installed {
+			return v.ProviderSpec, v.BinaryPath, nil
+		}
+	}
+	return ProviderSpec{}, "", errors.New("chưa có AI CLI nào được cài đặt/đăng nhập (vào mục AI CLI & Đăng nhập trước)")
+}
+
+// runCLISync executes a single CLI invocation safely (serialized via runSem)
+// and streams live log output to onLog.
+func (s *Service) runCLISync(
+	ctx context.Context,
+	spec ProviderSpec,
+	binPath string,
+	modelOverride string,
+	prompt string,
+	allowWebSearch bool,
+	logSink *cappedLogBuffer,
+	onFlush func(string),
+) (string, error) {
+	select {
+	case s.runSem <- struct{}{}:
+		defer func() { <-s.runSem }()
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+
+	absHome, err := EnsureCLIHome(s.cliHome)
+	if err != nil {
+		return "", err
+	}
+	workDir, err := os.MkdirTemp("", "qf-cli-loop-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(workDir)
+
+	effectiveSpec := spec
+	if !allowWebSearch {
+		effectiveSpec.ExecArgs = stripWebSearchFlags(spec.ExecArgs)
+	}
+
+	cleanPrompt := prepareCLIPrompt(prompt)
+	promptFile := filepath.Join(workDir, "prompt.md")
+	outputFile := filepath.Join(workDir, "output.txt")
+	if err := os.WriteFile(promptFile, []byte(cleanPrompt), 0o600); err != nil {
+		return "", err
+	}
+
+	modelUsed := strings.TrimSpace(modelOverride)
+	if modelUsed == "" {
+		modelUsed = strings.TrimSpace(effectiveSpec.DefaultModel)
+	}
+
+	args := buildExecArgs(effectiveSpec, cleanPrompt, promptFile, outputFile, modelUsed)
+	cmd := exec.CommandContext(ctx, binPath, args...)
+	cmd.Dir = workDir
+	cmd.Env = BuildCLIEnv(absHome, effectiveSpec.SavedEnv)
+	if effectiveSpec.StdinPrompt {
+		cmd.Stdin = strings.NewReader(cleanPrompt)
+	}
+
+	var stdoutBuf bytes.Buffer
+	cmd.Stdout = &multiWriter{primary: &stdoutBuf, mirror: logSink, mirrorEnabled: effectiveSpec.OutputMode == "stdout"}
+	cmd.Stderr = logSink
+
+	if err := cmd.Start(); err != nil {
+		return "", fmt.Errorf("không khởi chạy được %s: %w", effectiveSpec.BinaryName, err)
+	}
+
+	doneFlush := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(1500 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				if onFlush != nil {
+					onFlush(logSink.String())
+				}
+			case <-doneFlush:
+				return
+			}
+		}
+	}()
+
+	waitErr := cmd.Wait()
+	close(doneFlush)
+	if onFlush != nil {
+		onFlush(logSink.String())
+	}
+	if waitErr != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return "", context.Canceled
+		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", fmt.Errorf("quá thời gian chờ CLI (%s)", s.timeout)
+		}
+		return "", fmt.Errorf("CLI thoát với lỗi: %w", waitErr)
+	}
+	return ExtractOutput(effectiveSpec, stdoutBuf.String(), outputFile)
+}
+
+func stripWebSearchFlags(args []string) []string {
+	out := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		if args[i] == "-c" && i+1 < len(args) && strings.Contains(args[i+1], "web_search") {
+			i++
+			continue
+		}
+		if args[i] == "--search" {
+			continue
+		}
+		if args[i] == "--allowedTools" && i+1 < len(args) && strings.Contains(args[i+1], "WebSearch") {
+			i++
+			continue
+		}
+		out = append(out, args[i])
+	}
+	return out
+}
+
+// --- 1-Click E2E Orchestrator ---
+
+func (s *Service) StartE2ERun(ctx context.Context, topicID uuid.UUID, providerID, modelOverride string, sourceURLs []string, createdBy pgtype.UUID) (E2ERun, error) {
+	if s.factory == nil || s.importer == nil {
+		return E2ERun{}, errors.New("handoff backend chưa được cấu hình")
+	}
+	spec, binPath, err := s.resolveProviderForLoop(ctx, providerID)
+	if err != nil {
+		return E2ERun{}, err
+	}
+	cfg := s.GetLoopConfig(ctx)
+
+	stages := []E2EStageRecord{
+		{Stage: "approve", Label: "1. Duyệt chủ đề", Status: "pending"},
+		{Stage: "research", Label: "2. AI tự tìm tài liệu & Nghiên cứu", Status: pendingOrSkipped(cfg.RunResearch)},
+		{Stage: "draft", Label: "3. AI viết bản nháp tiếng Việt", Status: pendingOrSkipped(cfg.RunDraft)},
+		{Stage: "qa", Label: "4. Kiểm định chất lượng (QA)", Status: pendingOrSkipped(cfg.RunQA)},
+	}
+	if cfg.AutoReviseOnQAFail && cfg.MaxQAAutoRevisions > 0 {
+		stages = append(stages, E2EStageRecord{
+			Stage:  "auto_revise",
+			Label:  "5. Tự sửa nếu QA chưa đạt",
+			Status: "pending",
+		})
+	}
+	stagesJSON, _ := json.Marshal(stages)
+
+	runID := uuid.New()
+	var run E2ERun
+	var rawStages []byte
+	err = s.pool.QueryRow(ctx, `
+		INSERT INTO e2e_runs (id, topic_id, provider_id, status, current_stage, stages_json, log_output, created_by)
+		VALUES ($1, $2, $3, 'running', 'approve', $4, $5, $6)
+		RETURNING id, topic_id, article_id, provider_id, status, current_stage, stages_json, log_output, error_message, started_at, finished_at, created_at
+	`, runID, topicID, spec.ID, stagesJSON, fmt.Sprintf("▶ Bắt đầu chạy trọn gói E2E bằng %s...\n", spec.DisplayName), createdBy).Scan(
+		&run.ID, &run.TopicID, &run.ArticleID, &run.ProviderID, &run.Status,
+		&run.CurrentStage, &rawStages, &run.LogOutput, &run.ErrorMessage,
+		&run.StartedAt, &run.FinishedAt, &run.CreatedAt,
+	)
+	if err != nil {
+		return E2ERun{}, err
+	}
+	_ = json.Unmarshal(rawStages, &run.Stages)
+
+	// Allow generous timeout for multi-stage E2E (3-4 CLI invocations)
+	e2eCtx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	s.mu.Lock()
+	s.activeE2E[runID] = cancel
+	s.mu.Unlock()
+
+	go s.executeE2E(e2eCtx, cancel, runID, topicID, spec, binPath, modelOverride, sourceURLs, cfg, stages, createdBy)
+	return run, nil
+}
+
+func (s *Service) executeE2E(
+	ctx context.Context,
+	cancel context.CancelFunc,
+	runID uuid.UUID,
+	topicID uuid.UUID,
+	spec ProviderSpec,
+	binPath string,
+	modelOverride string,
+	sourceURLs []string,
+	cfg LoopConfig,
+	stages []E2EStageRecord,
+	createdBy pgtype.UUID,
+) {
+	defer func() {
+		cancel()
+		s.mu.Lock()
+		delete(s.activeE2E, runID)
+		s.mu.Unlock()
+	}()
+
+	logSink := &cappedLogBuffer{maxBytes: maxRunLogBytes}
+	logSink.WriteString(fmt.Sprintf("▶ Bắt đầu chạy trọn gói E2E bằng %s...\n", spec.DisplayName))
+
+	var articleID *uuid.UUID
+	updateStage := func(stageName, status, summary string) {
+		for i := range stages {
+			if stages[i].Stage == stageName {
+				stages[i].Status = status
+				if summary != "" {
+					stages[i].Summary = summary
+				}
+			}
+		}
+		sb, _ := json.Marshal(stages)
+		_, _ = s.pool.Exec(context.Background(), `
+			UPDATE e2e_runs SET current_stage = $2, stages_json = $3, log_output = $4, article_id = COALESCE($5, article_id)
+			WHERE id = $1
+		`, runID, stageName, sb, logSink.String(), articleID)
+	}
+
+	failE2E := func(stageName, runStatus, msg string) {
+		updateStage(stageName, runStatus, msg)
+		logSink.WriteString("\n" + msg + "\n")
+		sb, _ := json.Marshal(stages)
+		_, _ = s.pool.Exec(context.Background(), `
+			UPDATE e2e_runs
+			SET status = $2, current_stage = $3, stages_json = $4, log_output = $5, error_message = $6, article_id = COALESCE($7, article_id), finished_at = NOW()
+			WHERE id = $1
+		`, runID, runStatus, stageName, sb, logSink.String(), msg, articleID)
+	}
+
+	flushLogs := func(text string) {
+		_, _ = s.pool.Exec(context.Background(), `UPDATE e2e_runs SET log_output = $2 WHERE id = $1`, runID, text)
+	}
+
+	// Stage 1: Approve topic if needed
+	updateStage("approve", "running", "Kiểm tra trạng thái chủ đề")
+	var topicStatus, origQ, canonVI string
+	if err := s.pool.QueryRow(ctx, `SELECT status, original_question, canonical_query_vi FROM topics WHERE id = $1`, topicID).Scan(&topicStatus, &origQ, &canonVI); err != nil {
+		failE2E("approve", "failed", "Không tìm thấy chủ đề: "+err.Error())
+		return
+	}
+	if ymyl := scoring.CheckYMYLSafe(origQ, canonVI); !ymyl.Passed {
+		failE2E("approve", "needs_attention", "Chủ đề bị chặn tự động theo chính sách YMYL: "+ymyl.Reason)
+		return
+	}
+	if topicStatus != "approved" {
+		if !cfg.AutoApproveTopic {
+			failE2E("approve", "needs_attention", "Chủ đề chưa được duyệt (auto_approve_topic đang TẮT).")
+			return
+		}
+		if _, err := s.pool.Exec(ctx, `UPDATE topics SET status = 'approved', updated_at = NOW() WHERE id = $1`, topicID); err != nil {
+			failE2E("approve", "failed", "Không thể tự duyệt chủ đề: "+err.Error())
+			return
+		}
+		logSink.WriteString("✓ Đã tự động duyệt chủ đề.\n")
+	}
+	updateStage("approve", "completed", "Đã duyệt")
+
+	// Stage 2: Research (with live web search!)
+	if cfg.RunResearch {
+		updateStage("research", "running", "Đang tạo gói nghiên cứu & gọi AI tìm tài liệu chính thức")
+		logSink.WriteString("\n── Bước 2: AI tự tìm tài liệu chính thức & Nghiên cứu ──\n")
+		job, err := s.factory.CreateResearchJobForTopic(ctx, topicID, sourceURLs, createdBy)
+		if err != nil {
+			failE2E("research", "failed", "Không tạo được gói Nghiên cứu: "+err.Error())
+			return
+		}
+		out, err := s.runCLISync(ctx, spec, binPath, modelOverride, job.PromptPackMarkdown, true, logSink, flushLogs)
+		if err != nil {
+			st := "failed"
+			if errors.Is(err, context.Canceled) {
+				st = "canceled"
+			}
+			failE2E("research", st, "Lỗi chạy AI bước Nghiên cứu: "+err.Error())
+			return
+		}
+		res, err := s.importer.ImportResult(ctx, job.ID, out, createdBy)
+		if err != nil {
+			var naErr *handoff.NeedsAttentionError
+			if errors.As(err, &naErr) {
+				failE2E("research", "needs_attention", naErr.Error())
+				return
+			}
+			failE2E("research", "failed", "Kết quả Nghiên cứu chưa hợp lệ: "+err.Error())
+			return
+		}
+		logSink.WriteString(fmt.Sprintf("✓ Nghiên cứu xong (%v nguồn, %v luận điểm).\n", res.Summary["verified_sources"], res.Summary["claims_count"]))
+		updateStage("research", "completed", fmt.Sprintf("%v nguồn · %v luận điểm", res.Summary["verified_sources"], res.Summary["claims_count"]))
+	}
+
+	// Stage 3: Draft
+	if cfg.RunDraft {
+		updateStage("draft", "running", "Đang viết bản nháp tiếng Việt từ báo cáo nghiên cứu")
+		logSink.WriteString("\n── Bước 3: AI viết bản nháp tiếng Việt ──\n")
+		job, err := s.factory.CreateJobForTopic(ctx, handoff.StepDraft, topicID, createdBy)
+		if err != nil {
+			failE2E("draft", "failed", "Không tạo được gói Viết bài: "+err.Error())
+			return
+		}
+		out, err := s.runCLISync(ctx, spec, binPath, modelOverride, job.PromptPackMarkdown, false, logSink, flushLogs)
+		if err != nil {
+			st := "failed"
+			if errors.Is(err, context.Canceled) {
+				st = "canceled"
+			}
+			failE2E("draft", st, "Lỗi chạy AI bước Viết bài: "+err.Error())
+			return
+		}
+		res, err := s.importer.ImportResult(ctx, job.ID, out, createdBy)
+		if err != nil {
+			var naErr *handoff.NeedsAttentionError
+			if errors.As(err, &naErr) {
+				failE2E("draft", "needs_attention", naErr.Error())
+				return
+			}
+			failE2E("draft", "failed", "Bản nháp từ AI chưa hợp lệ: "+err.Error())
+			return
+		}
+		if aidStr, ok := res.Summary["article_id"].(string); ok {
+			if parsedID, pErr := uuid.Parse(aidStr); pErr == nil {
+				articleID = &parsedID
+			}
+		}
+		if articleID == nil {
+			var latestID uuid.UUID
+			if err := s.pool.QueryRow(ctx, `SELECT id FROM articles WHERE topic_id = $1 ORDER BY updated_at DESC LIMIT 1`, topicID).Scan(&latestID); err == nil {
+				articleID = &latestID
+			}
+		}
+		logSink.WriteString("✓ Đã tạo xong bản nháp tiếng Việt.\n")
+		updateStage("draft", "completed", "Đã tạo bản nháp")
+	}
+
+	// Stage 4: QA (and optional auto-revise loop)
+	if cfg.RunQA && articleID != nil {
+		runQAOnce := func() (bool, int, string, error) {
+			updateStage("qa", "running", "Đang kiểm định chất lượng & đối chiếu nguồn")
+			logSink.WriteString("\n── Bước 4: AI kiểm định chất lượng (QA) ──\n")
+			job, err := s.factory.CreateJob(ctx, handoff.CreateJobInput{
+				Step:      handoff.StepQA,
+				EntityIDs: []uuid.UUID{*articleID},
+				CreatedBy: createdBy,
+			})
+			if err != nil {
+				return false, 0, "", err
+			}
+			out, err := s.runCLISync(ctx, spec, binPath, modelOverride, job.PromptPackMarkdown, false, logSink, flushLogs)
+			if err != nil {
+				return false, 0, "", err
+			}
+			res, err := s.importer.ImportResult(ctx, job.ID, out, createdBy)
+			if err != nil {
+				return false, 0, "", err
+			}
+			passed, _ := res.Summary["passed"].(bool)
+			score, _ := res.Summary["quality_score"].(int)
+			revReq, _ := res.Summary["revision_request"].(string)
+			return passed, score, revReq, nil
+		}
+
+		passed, score, revReq, err := runQAOnce()
+		if err != nil {
+			var naErr *handoff.NeedsAttentionError
+			if errors.As(err, &naErr) {
+				failE2E("qa", "needs_attention", naErr.Error())
+				return
+			}
+			st := "failed"
+			if errors.Is(err, context.Canceled) {
+				st = "canceled"
+			}
+			failE2E("qa", st, "Lỗi bước QA: "+err.Error())
+			return
+		}
+		updateStage("qa", "completed", fmt.Sprintf("Điểm QA: %d/100 (đạt: %v)", score, passed))
+		logSink.WriteString(fmt.Sprintf("✓ QA hoàn tất: %d/100 (passed=%v).\n", score, passed))
+
+		if cfg.AutoReviseOnQAFail && cfg.MaxQAAutoRevisions > 0 {
+			if passed {
+				updateStage("auto_revise", "skipped", "QA đã đạt ngay lần đầu")
+			} else {
+				for attempt := 1; attempt <= cfg.MaxQAAutoRevisions && !passed; attempt++ {
+					updateStage("auto_revise", "running", fmt.Sprintf("Tự sửa lần %d theo góp ý QA", attempt))
+					logSink.WriteString(fmt.Sprintf("\n── Bước 5: Tự sửa bài theo QA (lần %d) ──\n", attempt))
+					instr := revReq
+					if strings.TrimSpace(instr) == "" {
+						instr = "Sửa các điểm chưa đạt theo kiểm định QA, tăng tính chính xác kỹ thuật và độ tự nhiên tiếng Việt."
+					}
+					if _, rErr := s.reviseArticleSync(ctx, *articleID, instr, spec, binPath, modelOverride, cfg.AllowWebSearchOnRevision, logSink, flushLogs); rErr != nil {
+						var naErr *handoff.NeedsAttentionError
+						if errors.As(rErr, &naErr) {
+							failE2E("auto_revise", "needs_attention", naErr.Error())
+							return
+						}
+						failE2E("auto_revise", "failed", "Lỗi tự sửa theo QA: "+rErr.Error())
+						return
+					}
+					passed, score, revReq, err = runQAOnce()
+					if err != nil {
+						failE2E("qa", "failed", "Lỗi QA lại sau tự sửa: "+err.Error())
+						return
+					}
+					updateStage("qa", "completed", fmt.Sprintf("Điểm QA sau sửa: %d/100 (đạt: %v)", score, passed))
+				}
+				updateStage("auto_revise", "completed", "Đã tự sửa theo góp ý QA")
+			}
+		}
+	}
+
+	logSink.WriteString("\n✓ HOÀN TẤT TOÀN BỘ VÒNG LẶP! Bài viết đã sẵn sàng tại mục Bài viết & Duyệt.\n")
+	sb, _ := json.Marshal(stages)
+	_, _ = s.pool.Exec(context.Background(), `
+		UPDATE e2e_runs
+		SET status = 'completed', current_stage = 'done', stages_json = $2, log_output = $3, error_message = '', article_id = COALESCE($4, article_id), finished_at = NOW()
+		WHERE id = $1
+	`, runID, sb, logSink.String(), articleID)
+}
+
+func (s *Service) GetE2ERun(ctx context.Context, runID uuid.UUID) (E2ERun, error) {
+	var run E2ERun
+	var rawStages []byte
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, topic_id, article_id, provider_id, status, current_stage, stages_json, log_output, error_message, started_at, finished_at, created_at
+		FROM e2e_runs WHERE id = $1
+	`, runID).Scan(
+		&run.ID, &run.TopicID, &run.ArticleID, &run.ProviderID, &run.Status,
+		&run.CurrentStage, &rawStages, &run.LogOutput, &run.ErrorMessage,
+		&run.StartedAt, &run.FinishedAt, &run.CreatedAt,
+	)
+	if err == nil {
+		_ = json.Unmarshal(rawStages, &run.Stages)
+	}
+	return run, err
+}
+
+func (s *Service) ListTopicE2ERuns(ctx context.Context, topicID uuid.UUID) ([]E2ERun, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, topic_id, article_id, provider_id, status, current_stage, stages_json, log_output, error_message, started_at, finished_at, created_at
+		FROM e2e_runs WHERE topic_id = $1 ORDER BY created_at DESC LIMIT 5
+	`, topicID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]E2ERun, 0)
+	for rows.Next() {
+		var run E2ERun
+		var rawStages []byte
+		if err := rows.Scan(
+			&run.ID, &run.TopicID, &run.ArticleID, &run.ProviderID, &run.Status,
+			&run.CurrentStage, &rawStages, &run.LogOutput, &run.ErrorMessage,
+			&run.StartedAt, &run.FinishedAt, &run.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(rawStages, &run.Stages)
+		out = append(out, run)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) CancelE2ERun(ctx context.Context, runID uuid.UUID) error {
+	s.mu.Lock()
+	cancel, ok := s.activeE2E[runID]
+	s.mu.Unlock()
+	if ok && cancel != nil {
+		cancel()
+		return nil
+	}
+	_, err := s.pool.Exec(ctx, `
+		UPDATE e2e_runs SET status = 'canceled', error_message = 'Đã hủy', finished_at = NOW()
+		WHERE id = $1 AND status = 'running'
+	`, runID)
+	return err
+}
+
+// --- In-Article AI Revision Loop ---
+
+func (s *Service) StartArticleRevision(
+	ctx context.Context,
+	articleID uuid.UUID,
+	instruction string,
+	providerID string,
+	modelOverride string,
+	allowWebSearch *bool,
+	createdBy pgtype.UUID,
+) (CLIRun, error) {
+	instruction = strings.TrimSpace(instruction)
+	if instruction == "" {
+		return CLIRun{}, errors.New("vui lòng nhập yêu cầu chỉnh sửa cho AI")
+	}
+	spec, binPath, err := s.resolveProviderForLoop(ctx, providerID)
+	if err != nil {
+		return CLIRun{}, err
+	}
+	cfg := s.GetLoopConfig(ctx)
+	useWebSearch := cfg.AllowWebSearchOnRevision
+	if allowWebSearch != nil {
+		useWebSearch = *allowWebSearch
+	}
+
+	modelUsed := strings.TrimSpace(modelOverride)
+	if modelUsed == "" {
+		modelUsed = strings.TrimSpace(spec.DefaultModel)
+	}
+	cmdSummary := fmt.Sprintf("Sửa bài (%s)", spec.BinaryName)
+	if modelUsed != "" {
+		cmdSummary = fmt.Sprintf("Sửa bài (%s / %s)", spec.BinaryName, modelUsed)
+	}
+
+	runID := uuid.New()
+	var run CLIRun
+	err = s.pool.QueryRow(ctx, `
+		INSERT INTO cli_runs (id, article_id, provider_id, model_used, status, command_summary, log_output, created_by)
+		VALUES ($1, $2, $3, $4, 'queued', $5, $6, $7)
+		RETURNING id, handoff_job_id, article_id, provider_id, model_used, status, command_summary, log_output, raw_output, error_message, started_at, finished_at, created_at
+	`, runID, articleID, spec.ID, modelUsed, cmdSummary, "Đang gửi yêu cầu sửa bài tới AI...\n", createdBy).Scan(
+		&run.ID, &run.HandoffJobID, &run.ArticleID, &run.ProviderID, &run.ModelUsed, &run.Status,
+		&run.CommandSummary, &run.LogOutput, &run.RawOutput, &run.ErrorMessage,
+		&run.StartedAt, &run.FinishedAt, &run.CreatedAt,
+	)
+	if err != nil {
+		return CLIRun{}, err
+	}
+
+	runCtx, cancel := context.WithTimeout(context.Background(), s.timeout)
+	s.mu.Lock()
+	s.activeRuns[runID] = cancel
+	s.mu.Unlock()
+
+	go func() {
+		defer func() {
+			cancel()
+			s.mu.Lock()
+			delete(s.activeRuns, runID)
+			s.mu.Unlock()
+		}()
+		logSink := &cappedLogBuffer{maxBytes: maxRunLogBytes}
+		logSink.WriteString(fmt.Sprintf("▶ %s đang chỉnh sửa bài viết theo góp ý của bạn...\n", spec.DisplayName))
+		flush := func(text string) {
+			_, _ = s.pool.Exec(context.Background(), `UPDATE cli_runs SET status = 'running', log_output = $2 WHERE id = $1`, runID, text)
+		}
+		flush(logSink.String())
+
+		rawOut, rErr := s.reviseArticleSync(runCtx, articleID, instruction, spec, binPath, modelUsed, useWebSearch, logSink, flush)
+		if rErr != nil {
+			var naErr *handoff.NeedsAttentionError
+			if errors.As(rErr, &naErr) {
+				msg := naErr.Error()
+				logSink.WriteString("⚠️ " + msg + "\n")
+				s.markRunFailed(runID, "needs_attention", msg, logSink.String(), rawOut)
+				return
+			}
+			st := "failed"
+			if errors.Is(rErr, context.Canceled) {
+				st = "canceled"
+			}
+			logSink.WriteString("✖ " + rErr.Error() + "\n")
+			s.markRunFailed(runID, st, rErr.Error(), logSink.String(), rawOut)
+			return
+		}
+		logSink.WriteString("✓ Đã cập nhật bài viết trực tiếp trong trình biên tập!\n")
+		_, _ = s.pool.Exec(context.Background(), `
+			UPDATE cli_runs SET status = 'completed', log_output = $2, raw_output = $3, error_message = '', finished_at = NOW()
+			WHERE id = $1
+		`, runID, logSink.String(), rawOut)
+	}()
+
+	return run, nil
+}
+
+func (s *Service) reviseArticleSync(
+	ctx context.Context,
+	articleID uuid.UUID,
+	instruction string,
+	spec ProviderSpec,
+	binPath string,
+	modelOverride string,
+	allowWebSearch bool,
+	logSink *cappedLogBuffer,
+	flush func(string),
+) (string, error) {
+	var (
+		slug, title, metaTitle, metaDesc, directAnswer, scopeLim, bodyMD string
+		tags                                                             []string
+		refsRaw                                                          []byte
+		researchReportID                                                 uuid.UUID
+	)
+	err := s.pool.QueryRow(ctx, `
+		SELECT slug, title, meta_title, meta_description, direct_answer, scope_limitations,
+		       body_markdown, tags, references_json, research_report_id
+		FROM articles WHERE id = $1
+	`, articleID).Scan(
+		&slug, &title, &metaTitle, &metaDesc, &directAnswer, &scopeLim,
+		&bodyMD, &tags, &refsRaw, &researchReportID,
+	)
+	if err != nil {
+		return "", fmt.Errorf("không tìm thấy bài viết: %w", err)
+	}
+
+	var existingRefs []ai.ReferenceItem
+	_ = json.Unmarshal(refsRaw, &existingRefs)
+
+	var researchSources []ai.ResearchSource
+	var sourcesRaw []byte
+	if err := s.pool.QueryRow(ctx, `SELECT sources_json FROM research_reports WHERE id = $1`, researchReportID).Scan(&sourcesRaw); err == nil {
+		_ = json.Unmarshal(sourcesRaw, &researchSources)
+	}
+
+	allowedURLs := make([]string, 0, len(researchSources)+len(existingRefs))
+	seen := map[string]bool{}
+	for _, rs := range researchSources {
+		if u := strings.TrimSpace(rs.URL); u != "" && !seen[u] {
+			seen[u] = true
+			allowedURLs = append(allowedURLs, u)
+		}
+	}
+	for _, ref := range existingRefs {
+		if u := strings.TrimSpace(ref.URL); u != "" && !seen[u] {
+			seen[u] = true
+			allowedURLs = append(allowedURLs, u)
+		}
+	}
+
+	cfg := s.GetLoopConfig(ctx)
+	revPrompt := buildRevisionPrompt(cfg.RevisionPrompt, instruction, allowWebSearch, slug, title, metaTitle, metaDesc, directAnswer, scopeLim, tags, bodyMD, researchSources, existingRefs)
+
+	rawOut, err := s.runCLISync(ctx, spec, binPath, modelOverride, revPrompt, allowWebSearch, logSink, flush)
+	if err != nil {
+		return rawOut, err
+	}
+
+	parsed, err := handoff.ParseArticleRevisionMarkdown(rawOut, allowWebSearch, allowedURLs)
+	if err != nil {
+		return rawOut, err
+	}
+
+	// Preserve existing fields when omitted
+	nextSlug := slug
+	if parsed.Slug != "" {
+		nextSlug = parsed.Slug
+	}
+	nextMetaTitle := metaTitle
+	if parsed.MetaTitle != "" {
+		nextMetaTitle = parsed.MetaTitle
+	}
+	nextMetaDesc := metaDesc
+	if parsed.MetaDescription != "" {
+		nextMetaDesc = parsed.MetaDescription
+	}
+	nextScope := scopeLim
+	if parsed.ScopeLimitations != "" {
+		nextScope = parsed.ScopeLimitations
+	}
+	nextTags := tags
+	if len(parsed.Tags) > 0 {
+		nextTags = parsed.Tags
+	}
+
+	// Merge any newly cited official URLs into references_json
+	refByURL := map[string]ai.ReferenceItem{}
+	for _, r := range existingRefs {
+		refByURL[strings.TrimSpace(r.URL)] = r
+	}
+	nowStr := time.Now().UTC().Format("02/01/2006")
+	for _, u := range parsed.CitedURLs {
+		if _, ok := refByURL[u]; !ok {
+			titleForURL := u
+			for _, rs := range researchSources {
+				if strings.TrimSpace(rs.URL) == u && rs.Title != "" {
+					titleForURL = rs.Title
+					break
+				}
+			}
+			refByURL[u] = ai.ReferenceItem{Title: titleForURL, URL: u, AccessedAt: nowStr}
+		}
+	}
+	mergedRefs := make([]ai.ReferenceItem, 0, len(refByURL))
+	for _, r := range refByURL {
+		mergedRefs = append(mergedRefs, r)
+	}
+	mergedRefsBytes, _ := json.Marshal(mergedRefs)
+
+	_, err = s.pool.Exec(ctx, `
+		UPDATE articles
+		SET slug = $2,
+		    title = $3,
+		    meta_title = $4,
+		    meta_description = $5,
+		    direct_answer = $6,
+		    scope_limitations = $7,
+		    body_markdown = $8,
+		    tags = $9,
+		    references_json = $10,
+		    revision_count = revision_count + 1,
+		    updated_at = NOW()
+		WHERE id = $1
+	`, articleID, nextSlug, parsed.Title, nextMetaTitle, nextMetaDesc, parsed.DirectAnswer, nextScope, parsed.BodyMarkdown, nextTags, mergedRefsBytes)
+	if err != nil {
+		return rawOut, fmt.Errorf("không lưu được bản sửa vào DB: %w", err)
+	}
+	return rawOut, nil
+}
+
+func buildRevisionPrompt(
+	baseRevisionPrompt, instruction string,
+	allowWebSearch bool,
+	slug, title, metaTitle, metaDesc, directAnswer, scopeLim string,
+	tags []string,
+	bodyMD string,
+	sources []ai.ResearchSource,
+	refs []ai.ReferenceItem,
+) string {
+	var b strings.Builder
+	b.WriteString("# QueryForge Prompt Pack — Chỉnh sửa bài viết theo góp ý biên tập viên (`article_revision`)\n\n")
+	b.WriteString("> **Yêu cầu đầu ra:** Chỉ trả về đúng toàn bộ bài viết sau khi sửa theo định dạng YAML front-matter + Markdown + bảng `## Claims-to-Sources` (không thêm lời giải thích ngoài lề). Nếu yêu cầu cần dữ liệu mới mà không có tài liệu chính thức đáng tin cậy để kiểm chứng, KHÔNG bịa đặt — hãy trả về JSON `{\"status\":\"insufficient_data\",\"reason\":\"...\",\"suggested_action\":\"...\"}`.\n\n")
+
+	if strings.TrimSpace(baseRevisionPrompt) != "" {
+		b.WriteString("## Nguyên tắc biên tập (Loop Config)\n\n" + strings.TrimSpace(baseRevisionPrompt) + "\n\n")
+	}
+
+	b.WriteString("## Yêu cầu chỉnh sửa từ biên tập viên (ƯU TIÊN CAO NHẤT)\n\n")
+	b.WriteString(instruction + "\n\n")
+
+	if allowWebSearch {
+		b.WriteString("- **Tìm kiếm web:** Được phép tra cứu thêm **tài liệu chính thức** nếu yêu cầu sửa cần bổ sung thông tin mới; ghi thêm URL chính thức đó vào bảng `## Claims-to-Sources`.\n\n")
+	} else {
+		b.WriteString("- **Nguồn dữ liệu:** Chỉ sử dụng thông tin từ các nguồn đã xác minh bên dưới, không thêm URL ngoài danh sách.\n\n")
+	}
+
+	b.WriteString("## Nguồn chính thức hiện có\n")
+	seen := map[string]bool{}
+	for _, s := range sources {
+		if !seen[s.URL] {
+			seen[s.URL] = true
+			fmt.Fprintf(&b, "- %s (`%s`)\n", s.Title, s.URL)
+		}
+	}
+	for _, r := range refs {
+		if !seen[r.URL] {
+			seen[r.URL] = true
+			fmt.Fprintf(&b, "- %s (`%s`)\n", r.Title, r.URL)
+		}
+	}
+
+	b.WriteString("\n## Bài viết hiện tại cần chỉnh sửa\n\n````markdown\n---\n")
+	fmt.Fprintf(&b, "slug: %s\ntitle: %s\nmeta_title: %s\nmeta_description: %s\ndirect_answer: %s\nscope_limitations: %s\ntags: [%s]\n---\n\n%s\n````\n\n",
+		slug, title, metaTitle, metaDesc, directAnswer, scopeLim, strings.Join(tags, ", "), bodyMD)
+
+	b.WriteString("## Định dạng đầu ra BẮT BUỘC\n")
+	b.WriteString("Trả về đầy đủ bài viết đã chỉnh sửa bắt đầu bằng `---` (YAML front-matter gồm `slug`, `title`, `meta_title`, `meta_description`, `direct_answer`, `scope_limitations`, `tags`), thân bài Markdown (giữ nguyên mọi ảnh `![...](/uploads/...)` hiện có trừ khi được yêu cầu xóa), và kết thúc bằng bảng `## Claims-to-Sources` (`| Claim | Source URL |`).\n")
+	return b.String()
+}
+
+func (s *Service) ListRunsForArticle(ctx context.Context, articleID uuid.UUID) ([]CLIRun, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, handoff_job_id, article_id, provider_id, model_used, status, command_summary,
+		       log_output, raw_output, error_message, started_at, finished_at, created_at
+		FROM cli_runs WHERE article_id = $1 ORDER BY created_at DESC LIMIT 10
+	`, articleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]CLIRun, 0)
+	for rows.Next() {
+		var run CLIRun
+		if err := rows.Scan(
+			&run.ID, &run.HandoffJobID, &run.ArticleID, &run.ProviderID, &run.ModelUsed, &run.Status,
+			&run.CommandSummary, &run.LogOutput, &run.RawOutput, &run.ErrorMessage,
+			&run.StartedAt, &run.FinishedAt, &run.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		out = append(out, run)
+	}
+	return out, rows.Err()
+}
+
+// --- HTTP Handlers ---
+
+func (s *Service) HandleGetLoopConfig(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"config":   s.GetLoopConfig(r.Context()),
+		"defaults": DefaultLoopConfig(),
+	})
+}
+
+func (s *Service) HandleUpdateLoopConfig(w http.ResponseWriter, r *http.Request) {
+	var body LoopConfig
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "JSON không hợp lệ"})
+		return
+	}
+	updated, err := s.UpdateLoopConfig(r.Context(), body)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"config": updated})
+}
+
+func (s *Service) HandleStartE2ERun(w http.ResponseWriter, r *http.Request) {
+	topicID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "topic id không hợp lệ"})
+		return
+	}
+	var body struct {
+		ProviderID string   `json:"provider_id"`
+		Model      string   `json:"model"`
+		SourceURLs []string `json:"source_urls"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}
+	var createdBy pgtype.UUID
+	if adm, ok := auth.FromContext(r.Context()); ok {
+		createdBy = pgtype.UUID{Bytes: adm.ID, Valid: true}
+	}
+	run, err := s.StartE2ERun(r.Context(), topicID, body.ProviderID, body.Model, body.SourceURLs, createdBy)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"e2e_run": run})
+}
+
+func (s *Service) HandleGetE2ERun(w http.ResponseWriter, r *http.Request) {
+	runID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "e2e run id không hợp lệ"})
+		return
+	}
+	run, err := s.GetE2ERun(r.Context(), runID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "không tìm thấy e2e run"})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"e2e_run": run})
+}
+
+func (s *Service) HandleListTopicE2ERuns(w http.ResponseWriter, r *http.Request) {
+	topicID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "topic id không hợp lệ"})
+		return
+	}
+	runs, err := s.ListTopicE2ERuns(r.Context(), topicID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"e2e_runs": runs})
+}
+
+func (s *Service) HandleCancelE2ERun(w http.ResponseWriter, r *http.Request) {
+	runID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "e2e run id không hợp lệ"})
+		return
+	}
+	if err := s.CancelE2ERun(r.Context(), runID); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	run, _ := s.GetE2ERun(r.Context(), runID)
+	writeJSON(w, http.StatusOK, map[string]any{"e2e_run": run})
+}
+
+func (s *Service) HandleStartArticleRevision(w http.ResponseWriter, r *http.Request) {
+	articleID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "article id không hợp lệ"})
+		return
+	}
+	var body struct {
+		Instruction    string `json:"instruction"`
+		ProviderID     string `json:"provider_id"`
+		Model          string `json:"model"`
+		AllowWebSearch *bool  `json:"allow_web_search"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "JSON không hợp lệ"})
+		return
+	}
+	var createdBy pgtype.UUID
+	if adm, ok := auth.FromContext(r.Context()); ok {
+		createdBy = pgtype.UUID{Bytes: adm.ID, Valid: true}
+	}
+	run, err := s.StartArticleRevision(r.Context(), articleID, body.Instruction, body.ProviderID, body.Model, body.AllowWebSearch, createdBy)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"run": run})
+}
+
+func (s *Service) HandleListArticleRuns(w http.ResponseWriter, r *http.Request) {
+	articleID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "article id không hợp lệ"})
+		return
+	}
+	runs, err := s.ListRunsForArticle(r.Context(), articleID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"runs": runs})
+}
+
+func pendingOrSkipped(enabled bool) string {
+	if enabled {
+		return "pending"
+	}
+	return "skipped"
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import SafeMarkdown from "@/components/SafeMarkdown";
 import ArticleMediaPanel from "@/components/ArticleMediaPanel";
@@ -80,31 +81,39 @@ function defaultScheduleInput(): string {
 export default function ArticlesClient({
   initialArticles,
   initialReports = [],
+  initialSelectedId = null,
 }: {
   initialArticles: ArticleRow[];
   initialReports?: ErrorReportRow[];
+  initialSelectedId?: string | null;
 }) {
+  const initialArticle =
+    (initialSelectedId
+      ? initialArticles.find((a) => a.id === initialSelectedId)
+      : null) ||
+    initialArticles[0] ||
+    null;
   const [articles, setArticles] = useState<ArticleRow[]>(initialArticles);
   const [reports, setReports] = useState<ErrorReportRow[]>(initialReports);
   const [selectedId, setSelectedId] = useState<string | null>(
-    initialArticles[0]?.id || null
+    initialArticle?.id || null
   );
   const [editorTab, setEditorTab] = useState<"edit" | "preview">("edit");
   const [qaReviews, setQAReviews] = useState<QAReviewRecord[]>([]);
   const [versions, setVersions] = useState<ArticleVersionRecord[]>([]);
-  const [title, setTitle] = useState(initialArticles[0]?.title || "");
-  const [slug, setSlug] = useState(initialArticles[0]?.slug || "");
+  const [title, setTitle] = useState(initialArticle?.title || "");
+  const [slug, setSlug] = useState(initialArticle?.slug || "");
   const [tagsInput, setTagsInput] = useState(
-    (initialArticles[0]?.tags || []).join(", ")
+    (initialArticle?.tags || []).join(", ")
   );
   const [directAnswer, setDirectAnswer] = useState(
-    initialArticles[0]?.direct_answer || ""
+    initialArticle?.direct_answer || ""
   );
   const [scopeLimitations, setScopeLimitations] = useState(
-    initialArticles[0]?.scope_limitations || ""
+    initialArticle?.scope_limitations || ""
   );
   const [bodyMarkdown, setBodyMarkdown] = useState(
-    initialArticles[0]?.body_markdown || ""
+    initialArticle?.body_markdown || ""
   );
   const [pendingPasteImage, setPendingPasteImage] = useState<File | null>(null);
   const markdownTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -142,7 +151,7 @@ export default function ArticlesClient({
     });
   }, []);
   const [checklist, setChecklist] = useState(
-    initialArticles[0]?.human_checklist_json || {
+    initialArticle?.human_checklist_json || {
       sources_verified: false,
       no_fake_testing: false,
       natural_vietnamese: false,
@@ -150,13 +159,19 @@ export default function ArticlesClient({
     }
   );
   const [reviewerMinutes, setReviewerMinutes] = useState(
-    initialArticles[0]?.reviewer_minutes || 15
+    initialArticle?.reviewer_minutes || 15
   );
   const [scheduledFor, setScheduledFor] = useState(defaultScheduleInput());
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [qaJobId, setQaJobId] = useState<string | null>(null);
   const [qaRun, setQaRun] = useState<InlineCLIRunRow | null>(null);
+
+  // In-article AI revision loop state
+  const [revInstruction, setRevInstruction] = useState("");
+  const [revAllowWeb, setRevAllowWeb] = useState(true);
+  const [revRun, setRevRun] = useState<InlineCLIRunRow | null>(null);
+  const [startingRev, setStartingRev] = useState(false);
 
   const selected = articles.find((a) => a.id === selectedId) || null;
 
@@ -175,10 +190,88 @@ export default function ArticlesClient({
   }
 
   useEffect(() => {
-    if (initialArticles[0]?.id) {
-      void loadDetail(initialArticles[0].id);
+    if (selectedId) {
+      void loadDetail(selectedId);
     }
-  }, [initialArticles]);
+  }, [selectedId]);
+
+  const syncArticleIntoEditor = useCallback(async (articleId: string) => {
+    const res = await fetch("/api/admin/articles", { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as { articles: ArticleRow[] };
+      const list = data.articles || [];
+      setArticles(list);
+      const updated = list.find((a) => a.id === articleId);
+      if (updated) {
+        setTitle(updated.title);
+        setSlug(updated.slug);
+        setTagsInput((updated.tags || []).join(", "));
+        setDirectAnswer(updated.direct_answer);
+        setScopeLimitations(updated.scope_limitations);
+        setBodyMarkdown(updated.body_markdown);
+      }
+    }
+    await loadDetail(articleId);
+  }, []);
+
+  // Poll active AI article revision run every 2s until done
+  useEffect(() => {
+    if (
+      !revRun ||
+      (revRun.status !== "queued" &&
+        revRun.status !== "running" &&
+        revRun.status !== "importing")
+    ) {
+      return;
+    }
+    const timer = setInterval(async () => {
+      const res = await fetch(`/api/admin/cli/runs/${revRun.id}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const d = (await res.json()) as { run?: InlineCLIRunRow };
+      if (!d.run) return;
+      setRevRun(d.run);
+      if (d.run.status === "completed" && selectedId) {
+        setNotice(
+          "✓ AI đã cập nhật xong bài viết theo góp ý của bạn! Hãy xem lại bên dưới, sửa tiếp hoặc tick 4 mục để Duyệt."
+        );
+        setRevInstruction("");
+        await syncArticleIntoEditor(selectedId);
+      } else if (d.run.status === "failed") {
+        setError(d.run.error_message || "AI sửa bài gặp lỗi");
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [revRun, selectedId, syncArticleIntoEditor]);
+
+  async function handleRequestAIRevision() {
+    if (!selected || !revInstruction.trim()) return;
+    setError(null);
+    setNotice(null);
+    setStartingRev(true);
+    try {
+      const res = await fetch(`/api/admin/articles/${selected.id}/revise-ai`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          instruction: revInstruction.trim(),
+          allow_web_search: revAllowWeb,
+        }),
+      });
+      const d = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        run?: InlineCLIRunRow;
+      };
+      if (!res.ok || !d.run) {
+        setError(d.error || "Không thể gửi yêu cầu sửa bài cho AI");
+        return;
+      }
+      setRevRun(d.run);
+    } finally {
+      setStartingRev(false);
+    }
+  }
 
   async function selectArticle(a: ArticleRow) {
     setSelectedId(a.id);
@@ -197,6 +290,7 @@ export default function ArticlesClient({
       }
     );
     setReviewerMinutes(a.reviewer_minutes || 15);
+    setRevRun(null);
     setNotice(null);
     setError(null);
     await loadDetail(a.id);
@@ -399,6 +493,91 @@ export default function ArticlesClient({
               </p>
             ) : (
               <>
+                {/* Editorial AI Revision Loop Box */}
+                <div className="rounded-lg border border-primary bg-primary-container/30 p-3 flex flex-col gap-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-light-admin-on-surface">
+                      ✨ Yêu cầu AI sửa bài viết này (vòng lặp tinh chỉnh)
+                    </span>
+                    <Link
+                      href="/admin/cli#loop-config"
+                      className="text-[11px] text-primary hover:underline font-medium"
+                    >
+                      Chỉnh Prompt nền ⚙
+                    </Link>
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={revInstruction}
+                    onChange={(e) => setRevInstruction(e.target.value)}
+                    placeholder="VD: Viết gọn phần mở đầu, thêm ví dụ bản ghi TXT cụ thể cho Cloudflare, giọng tự nhiên bớt học thuật hơn..."
+                    className="rounded border border-light-admin-border bg-light-surface-card p-2 text-xs"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-light-admin-on-surface-variant">
+                      <input
+                        type="checkbox"
+                        checked={revAllowWeb}
+                        onChange={(e) => setRevAllowWeb(e.target.checked)}
+                      />
+                      <span>Cho phép AI tìm thêm tài liệu chính thức trên web</span>
+                    </label>
+                    <div className="flex items-center gap-2">
+                      {(revRun?.status === "queued" ||
+                        revRun?.status === "running") && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const r = await fetch(
+                              `/api/admin/cli/runs/${revRun.id}/cancel`,
+                              { method: "POST" }
+                            );
+                            const d = (await r.json().catch(() => ({}))) as {
+                              run?: InlineCLIRunRow;
+                            };
+                            if (d.run) setRevRun(d.run);
+                          }}
+                          className="px-2.5 py-1 rounded border border-danger text-danger font-medium"
+                        >
+                          Hủy
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={
+                          startingRev ||
+                          !revInstruction.trim() ||
+                          revRun?.status === "queued" ||
+                          revRun?.status === "running"
+                        }
+                        onClick={handleRequestAIRevision}
+                        className="px-3 py-1.5 rounded bg-primary text-on-primary font-semibold disabled:opacity-40"
+                      >
+                        {startingRev
+                          ? "Đang gửi..."
+                          : revRun?.status === "running" ||
+                              revRun?.status === "queued"
+                            ? "AI đang sửa bài..."
+                            : "Gửi AI sửa bài"}
+                      </button>
+                    </div>
+                  </div>
+                  {revRun?.status === "needs_attention" && (
+                    <div className="rounded border border-amber-500/40 bg-amber-container px-2.5 py-2 text-[11px] text-on-amber-container">
+                      <strong>⚠️ AI báo thiếu dữ liệu:</strong>{" "}
+                      {revRun.error_message}
+                    </div>
+                  )}
+                  {revRun &&
+                    (revRun.status === "queued" ||
+                      revRun.status === "running" ||
+                      revRun.status === "failed") && (
+                      <pre className="max-h-28 overflow-auto rounded bg-[#141414] text-[#F3F1EC] p-2 font-code text-[10px] whitespace-pre-wrap">
+                        {revRun.log_output || "AI đang xử lý..."}
+                      </pre>
+                    )}
+                </div>
+
                 <div className="flex items-center justify-between gap-2 border-b border-light-admin-border pb-2">
                   <div className="inline-flex rounded border border-light-admin-border bg-light-admin-surface p-0.5 text-xs">
                     <button

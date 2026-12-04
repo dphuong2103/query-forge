@@ -41,6 +41,34 @@ export interface InstalledSkillView {
   targets: string[];
 }
 
+export interface LoopConfigView {
+  auto_approve_topic: boolean;
+  run_research: boolean;
+  run_draft: boolean;
+  run_qa: boolean;
+  auto_revise_on_qa_fail: boolean;
+  max_qa_auto_revisions: number;
+  allow_web_search_on_revision: boolean;
+  research_prompt: string;
+  draft_prompt: string;
+  qa_prompt: string;
+  revision_prompt: string;
+}
+
+const FALLBACK_LOOP_CONFIG: LoopConfigView = {
+  auto_approve_topic: true,
+  run_research: true,
+  run_draft: true,
+  run_qa: true,
+  auto_revise_on_qa_fail: false,
+  max_qa_auto_revisions: 1,
+  allow_web_search_on_revision: true,
+  research_prompt: "",
+  draft_prompt: "",
+  qa_prompt: "",
+  revision_prompt: "",
+};
+
 interface AuthSessionView {
   id: string;
   provider_id: string;
@@ -58,10 +86,14 @@ export default function CLIRunnerClient({
   initialProviders,
   initialSettings = { auto_run_cli: true, default_cli_provider: "" },
   initialSkills = [],
+  initialLoopConfig,
+  defaultLoopConfig,
 }: {
   initialProviders: CLIProviderView[];
   initialSettings?: CLISettingsView;
   initialSkills?: InstalledSkillView[];
+  initialLoopConfig?: LoopConfigView;
+  defaultLoopConfig?: LoopConfigView;
 }) {
   const [providers, setProviders] =
     useState<CLIProviderView[]>(initialProviders);
@@ -73,6 +105,10 @@ export default function CLIRunnerClient({
   );
   const [savingSettings, setSavingSettings] = useState(false);
   const [skills, setSkills] = useState<InstalledSkillView[]>(initialSkills);
+  const [loopCfg, setLoopCfg] = useState<LoopConfigView>(
+    initialLoopConfig || FALLBACK_LOOP_CONFIG
+  );
+  const [savingLoop, setSavingLoop] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -121,6 +157,34 @@ export default function CLIRunnerClient({
       }
     }
   }, []);
+
+  async function saveLoopConfig(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    setSavingLoop(true);
+    try {
+      const res = await fetch("/api/admin/cli/loop-config", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(loopCfg),
+      });
+      const d = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        config?: LoopConfigView;
+      };
+      if (!res.ok) {
+        setError(d.error || "Không thể lưu cấu hình vòng lặp AI");
+        return;
+      }
+      if (d.config) setLoopCfg(d.config);
+      setNotice(
+        "Đã lưu cấu hình Vòng lặp E2E & Prompt! Mọi lần chạy E2E và sửa bài mới sẽ áp dụng ngay."
+      );
+    } finally {
+      setSavingLoop(false);
+    }
+  }
 
   async function saveAutoRunSettings(e: FormEvent) {
     e.preventDefault();
@@ -507,6 +571,188 @@ export default function CLIRunnerClient({
               </div>
             </div>
           )}
+        </section>
+
+        {/* E2E Loop & Prompt Fine-Tuning Studio */}
+        <section
+          id="loop-config"
+          className="bg-light-surface-card border border-light-admin-border rounded-lg p-gutter-md flex flex-col gap-3 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-admin-border pb-2">
+            <div>
+              <h2 className="font-headline text-base font-semibold">
+                Cấu hình Vòng lặp E2E &amp; Tinh chỉnh Prompt
+              </h2>
+              <p className="text-xs text-light-admin-on-surface-variant">
+                Điều khiển các bước chạy tự động khi nhấn «Chạy trọn gói AI (E2E)» trên Chủ đề &amp; SEO và tùy chỉnh chỉ dẫn riêng cho từng bước.
+              </p>
+            </div>
+            {defaultLoopConfig && (
+              <button
+                type="button"
+                onClick={() => setLoopCfg(defaultLoopConfig)}
+                className="px-2.5 py-1 rounded border border-light-admin-border hover:border-primary text-xs font-medium"
+              >
+                Điền prompt gợi ý mặc định
+              </button>
+            )}
+          </div>
+
+          <form onSubmit={saveLoopConfig} className="flex flex-col gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {(
+                [
+                  ["auto_approve_topic", "1. Tự duyệt chủ đề khi chạy E2E"],
+                  ["run_research", "2. Chạy AI Nghiên cứu web"],
+                  ["run_draft", "3. Chạy AI Viết bản nháp VN"],
+                  ["run_qa", "4. Chạy AI Kiểm định QA"],
+                  [
+                    "auto_revise_on_qa_fail",
+                    "5. Tự sửa bài nếu QA chưa đạt",
+                  ],
+                  [
+                    "allow_web_search_on_revision",
+                    "Cho phép tìm web khi sửa bài",
+                  ],
+                ] as const
+              ).map(([key, label]) => (
+                <label
+                  key={key}
+                  className="flex items-center gap-2 rounded border border-light-admin-border bg-light-admin-surface px-3 py-2 cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(loopCfg[key])}
+                    onChange={(e) =>
+                      setLoopCfg((prev) => ({
+                        ...prev,
+                        [key]: e.target.checked,
+                      }))
+                    }
+                    className="rounded border-light-admin-border text-primary"
+                  />
+                  <span className="font-medium">{label}</span>
+                </label>
+              ))}
+            </div>
+
+            {loopCfg.auto_revise_on_qa_fail && (
+              <label className="flex items-center gap-2 text-xs">
+                <span className="font-medium">
+                  Số lần tự sửa tối đa khi QA chưa đạt (0–2):
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={2}
+                  value={loopCfg.max_qa_auto_revisions}
+                  onChange={(e) =>
+                    setLoopCfg((prev) => ({
+                      ...prev,
+                      max_qa_auto_revisions: Number(e.target.value),
+                    }))
+                  }
+                  className="w-16 rounded border border-light-admin-border px-2 py-1 font-code text-right"
+                />
+              </label>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">
+                  Prompt bước Nghiên cứu (Research)
+                </span>
+                <textarea
+                  rows={3}
+                  value={loopCfg.research_prompt}
+                  onChange={(e) =>
+                    setLoopCfg((prev) => ({
+                      ...prev,
+                      research_prompt: e.target.value,
+                    }))
+                  }
+                  placeholder={
+                    defaultLoopConfig?.research_prompt ||
+                    "Chỉ dẫn thêm cho AI khi tìm tài liệu chính thức..."
+                  }
+                  className="rounded border border-light-admin-border p-2.5 text-xs"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">
+                  Prompt bước Viết bản nháp (Draft)
+                </span>
+                <textarea
+                  rows={3}
+                  value={loopCfg.draft_prompt}
+                  onChange={(e) =>
+                    setLoopCfg((prev) => ({
+                      ...prev,
+                      draft_prompt: e.target.value,
+                    }))
+                  }
+                  placeholder={
+                    defaultLoopConfig?.draft_prompt ||
+                    "Chỉ dẫn giọng văn, cấu trúc bài viết tiếng Việt..."
+                  }
+                  className="rounded border border-light-admin-border p-2.5 text-xs"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">
+                  Prompt bước Kiểm định (QA)
+                </span>
+                <textarea
+                  rows={3}
+                  value={loopCfg.qa_prompt}
+                  onChange={(e) =>
+                    setLoopCfg((prev) => ({
+                      ...prev,
+                      qa_prompt: e.target.value,
+                    }))
+                  }
+                  placeholder={
+                    defaultLoopConfig?.qa_prompt ||
+                    "Tiêu chí chấm điểm và bắt lỗi QA..."
+                  }
+                  className="rounded border border-light-admin-border p-2.5 text-xs"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold">
+                  Prompt nền khi AI Sửa bài theo góp ý Admin (Revision)
+                </span>
+                <textarea
+                  rows={3}
+                  value={loopCfg.revision_prompt}
+                  onChange={(e) =>
+                    setLoopCfg((prev) => ({
+                      ...prev,
+                      revision_prompt: e.target.value,
+                    }))
+                  }
+                  placeholder={
+                    defaultLoopConfig?.revision_prompt ||
+                    "Nguyên tắc giữ phong cách & cấu trúc khi AI sửa lại bài..."
+                  }
+                  className="rounded border border-light-admin-border p-2.5 text-xs"
+                />
+              </label>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={savingLoop}
+                className="px-4 py-2 rounded bg-primary text-on-primary font-semibold disabled:opacity-50"
+              >
+                {savingLoop ? "Đang lưu..." : "Lưu cấu hình Vòng lặp & Prompt"}
+              </button>
+            </div>
+          </form>
         </section>
 
         {notice && (
