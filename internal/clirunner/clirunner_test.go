@@ -1,10 +1,19 @@
 package clirunner
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/orca/query-forge/internal/db"
+	"github.com/orca/query-forge/internal/handoff"
 )
 
 func TestExtractAuthURLsAndDeviceCodes(t *testing.T) {
@@ -81,4 +90,94 @@ func TestBuildExecArgsInjectsModelAndPlaceholders(t *testing.T) {
 	if cArgs[0] != "--model" || cArgs[1] != "claude-sonnet-4-5" {
 		t.Fatalf("unexpected claude args: %v", cArgs)
 	}
+}
+
+type stubImporter struct {
+	mu        sync.Mutex
+	gotJobID  uuid.UUID
+	gotOutput string
+}
+
+func (s *stubImporter) ImportResult(_ context.Context, jobID uuid.UUID, pastedOutput string, _ pgtype.UUID) (handoff.ImportResult, error) {
+	s.mu.Lock()
+	s.gotJobID = jobID
+	s.gotOutput = pastedOutput
+	s.mu.Unlock()
+	return handoff.ImportResult{Summary: map[string]any{"status": "ok"}}, nil
+}
+
+func TestStartRunEndToEndWithPostgres(t *testing.T) {
+	dbURL := os.Getenv("DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	pool, err := db.OpenPool(ctx, dbURL)
+	if err != nil {
+		t.Fatalf("open pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	var siteID uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT id FROM sites LIMIT 1`).Scan(&siteID); err != nil {
+		t.Skipf("no seeded site found: %v", err)
+	}
+
+	jobID := uuid.New()
+	_, err = pool.Exec(ctx, `
+		INSERT INTO llm_handoff_jobs (id, site_id, step, status, item_count, prompt_pack_markdown, expected_format)
+		VALUES ($1, $2, 'query_mapping', 'pending', 1, '{"hello":"from-pack"}', 'json')
+	`, jobID, siteID)
+	if err != nil {
+		t.Fatalf("insert handoff job: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM llm_handoff_jobs WHERE id = $1`, jobID)
+	})
+
+	imp := &stubImporter{}
+	svc := NewService(pool, imp, t.TempDir(), nil)
+
+	provID := "itest-cat-" + jobID.String()[:6]
+	_, err = svc.UpsertProvider(ctx, ProviderSpec{
+		ID:          provID,
+		DisplayName: "Integration Cat",
+		BinaryName:  "cat",
+		Enabled:     true,
+		StdinPrompt: true,
+		OutputMode:  "stdout",
+	})
+	if err != nil {
+		t.Fatalf("upsert custom provider: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM cli_providers WHERE id = $1`, provID)
+	})
+
+	run, err := svc.StartRun(ctx, jobID, provID, "", pgtype.UUID{})
+	if err != nil {
+		t.Fatalf("StartRun failed: %v", err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		got, err := svc.GetRun(ctx, run.ID)
+		if err != nil {
+			t.Fatalf("GetRun: %v", err)
+		}
+		if got.Status == "completed" {
+			imp.mu.Lock()
+			gotID, gotOut := imp.gotJobID, imp.gotOutput
+			imp.mu.Unlock()
+			if gotID != jobID || gotOut != `{"hello":"from-pack"}` {
+				t.Fatalf("unexpected imported payload: job=%s out=%q", gotID, gotOut)
+			}
+			return
+		}
+		if got.Status == "failed" {
+			t.Fatalf("run failed unexpectedly: %s", got.ErrorMessage)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for CLI run to complete")
 }

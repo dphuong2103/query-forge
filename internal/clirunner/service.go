@@ -384,7 +384,7 @@ func (s *Service) StartRun(ctx context.Context, handoffJobID uuid.UUID, provider
 
 	var jobStatus, promptPack string
 	err = s.pool.QueryRow(ctx, `
-		SELECT status, prompt_pack_md FROM llm_handoff_jobs WHERE id = $1
+		SELECT status, prompt_pack_markdown FROM llm_handoff_jobs WHERE id = $1
 	`, handoffJobID).Scan(&jobStatus, &promptPack)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -392,8 +392,8 @@ func (s *Service) StartRun(ctx context.Context, handoffJobID uuid.UUID, provider
 		}
 		return CLIRun{}, err
 	}
-	if jobStatus != "pending" {
-		return CLIRun{}, fmt.Errorf("handoff job đang ở trạng thái %q (chỉ chạy được khi pending)", jobStatus)
+	if jobStatus != "pending" && jobStatus != "failed" {
+		return CLIRun{}, fmt.Errorf("handoff job đang ở trạng thái %q (chỉ chạy được khi pending hoặc failed)", jobStatus)
 	}
 
 	modelUsed := strings.TrimSpace(modelOverride)
@@ -560,7 +560,8 @@ func (s *Service) executeRun(
 		return
 	}
 
-	logSink.WriteString(fmt.Sprintf("✓ Hoàn tất! Đã tự động nhập kết quả vào hệ thống (%s).\n", res.Summary))
+	summaryJSON, _ := json.Marshal(res.Summary)
+	logSink.WriteString(fmt.Sprintf("✓ Hoàn tất! Đã tự động nhập kết quả vào hệ thống (%s).\n", string(summaryJSON)))
 	_, _ = s.pool.Exec(context.Background(), `
 		UPDATE cli_runs
 		SET status = 'completed', log_output = $2, raw_output = $3, error_message = '', finished_at = NOW()
