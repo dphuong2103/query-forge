@@ -30,11 +30,11 @@ const siteUrl = (
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "Hỏi Đúng Chỗ — Câu trả lời tiếng Việt cho câu hỏi thật",
+    default: "Hỏi Đúng Chỗ — Hướng dẫn sử dụng công cụ số",
     template: "%s — Hỏi Đúng Chỗ",
   },
   description:
-    "Hướng dẫn thực tế bằng tiếng Việt về công cụ số cho người kinh doanh online và doanh nghiệp nhỏ, đối chiếu trực tiếp từ tài liệu chính thức.",
+    "Hướng dẫn bằng tiếng Việt về công cụ số, có đối chiếu với tài liệu chính thức.",
   alternates: {
     canonical: siteUrl,
   },
@@ -62,24 +62,24 @@ export const metadata: Metadata = {
     type: "website",
     locale: "vi_VN",
     siteName: "Hỏi Đúng Chỗ",
-    title: "Hỏi Đúng Chỗ — Câu trả lời tiếng Việt cho câu hỏi thật",
+    title: "Hỏi Đúng Chỗ — Hướng dẫn sử dụng công cụ số",
     description:
-      "Hướng dẫn thực tế bằng tiếng Việt về công cụ số cho người kinh doanh online và doanh nghiệp nhỏ, đối chiếu trực tiếp từ tài liệu chính thức.",
+      "Hướng dẫn bằng tiếng Việt về công cụ số, có đối chiếu với tài liệu chính thức.",
     url: siteUrl,
     images: [
       {
         url: `${siteUrl}/covers/default-og.png`,
         width: 1200,
         height: 630,
-        alt: "Hỏi Đúng Chỗ — Hướng dẫn thực tế có dẫn chứng nguồn chính thức",
+        alt: "Hỏi Đúng Chỗ — Hướng dẫn thực tế dựa trên tài liệu chính thức",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Hỏi Đúng Chỗ — Câu trả lời tiếng Việt cho câu hỏi thật",
+    title: "Hỏi Đúng Chỗ — Hướng dẫn sử dụng công cụ số",
     description:
-      "Hướng dẫn thực tế bằng tiếng Việt về công cụ số cho người kinh doanh online và doanh nghiệp nhỏ, đối chiếu trực tiếp từ tài liệu chính thức.",
+      "Hướng dẫn bằng tiếng Việt về công cụ số, có đối chiếu với tài liệu chính thức.",
     images: [`${siteUrl}/covers/default-og.png`],
   },
 };

@@ -104,7 +104,7 @@ func (s *Service) verifyTurnstile(ctx context.Context, token, remoteIP string) e
 	}
 	token = strings.TrimSpace(token)
 	if token == "" {
-		return errors.New("vui lòng xác minh chống spam trước khi gửi")
+		return errors.New("Vui lòng hoàn tất bước xác minh trước khi gửi.")
 	}
 	form := url.Values{}
 	form.Set("secret", secret)
@@ -132,7 +132,7 @@ func (s *Service) verifyTurnstile(ctx context.Context, token, remoteIP string) e
 		Success bool `json:"success"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil || !parsed.Success {
-		return errors.New("xác minh chống spam không hợp lệ, vui lòng thử lại")
+		return errors.New("Không thể xác minh. Vui lòng thử lại.")
 	}
 	return nil
 }
@@ -204,13 +204,13 @@ func (s *Service) HandlePublicCreateComment(w http.ResponseWriter, r *http.Reque
 
 	var req createCommentRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&req); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "dữ liệu gửi lên không hợp lệ")
+		writeJSONError(w, http.StatusBadRequest, "Dữ liệu biểu mẫu không hợp lệ.")
 		return
 	}
 
 	// Anti-spam 1: Honeypot check
 	if strings.TrimSpace(req.Website) != "" {
-		writeJSONError(w, http.StatusBadRequest, "phát hiện gửi tự động không hợp lệ")
+		writeJSONError(w, http.StatusBadRequest, "Bình luận có dấu hiệu được gửi tự động.")
 		return
 	}
 
@@ -219,27 +219,27 @@ func (s *Service) HandlePublicCreateComment(w http.ResponseWriter, r *http.Reque
 		commentType = "question"
 	}
 	if commentType != "question" && commentType != "error_report" {
-		writeJSONError(w, http.StatusBadRequest, "loại bình luận phải là question hoặc error_report")
+		writeJSONError(w, http.StatusBadRequest, "Loại bình luận không hợp lệ.")
 		return
 	}
 
 	authorName := strings.TrimSpace(req.AuthorName)
 	if len([]rune(authorName)) < 2 || len([]rune(authorName)) > 80 {
-		writeJSONError(w, http.StatusBadRequest, "vui lòng nhập tên (từ 2 đến 80 ký tự)")
+		writeJSONError(w, http.StatusBadRequest, "Vui lòng nhập tên từ 2 đến 80 ký tự.")
 		return
 	}
 
 	authorEmail := strings.TrimSpace(req.AuthorEmail)
 	if authorEmail != "" {
 		if len(authorEmail) > 160 || !strings.Contains(authorEmail, "@") || !strings.Contains(authorEmail, ".") {
-			writeJSONError(w, http.StatusBadRequest, "địa chỉ email không hợp lệ")
+			writeJSONError(w, http.StatusBadRequest, "Địa chỉ email không hợp lệ.")
 			return
 		}
 	}
 
 	body := strings.TrimSpace(req.Body)
 	if len([]rune(body)) < 8 || len([]rune(body)) > 2000 {
-		writeJSONError(w, http.StatusBadRequest, "nội dung bình luận cần từ 8 đến 2.000 ký tự")
+		writeJSONError(w, http.StatusBadRequest, "Bình luận phải dài từ 8 đến 2.000 ký tự.")
 		return
 	}
 
@@ -254,13 +254,13 @@ func (s *Service) HandlePublicCreateComment(w http.ResponseWriter, r *http.Reque
 	// Anti-spam 3: Rate limiting per hashed IP (max 5 submissions per 10 minutes)
 	recentCount, err := s.queries.CountRecentCommentsByIPHash(r.Context(), ipHash)
 	if err == nil && recentCount >= CommentRateLimitWindowMax {
-		writeJSONError(w, http.StatusTooManyRequests, "bạn gửi bình luận quá nhanh, vui lòng thử lại sau ít phút")
+		writeJSONError(w, http.StatusTooManyRequests, "Bạn gửi bình luận quá nhanh. Vui lòng thử lại sau vài phút.")
 		return
 	}
 
 	art, err := s.queries.GetArticleByID(r.Context(), articleID)
 	if err != nil || art.Status != "published" {
-		writeJSONError(w, http.StatusNotFound, "không tìm thấy bài viết")
+		writeJSONError(w, http.StatusNotFound, "Không tìm thấy bài viết.")
 		return
 	}
 
@@ -386,7 +386,7 @@ func (s *Service) HandlePublicCreateComment(w http.ResponseWriter, r *http.Reque
 			"status":       comment.Status,
 			"created_at":   comment.CreatedAt,
 		},
-		"message": "Bình luận đã được ghi nhận và đang chờ biên tập viên duyệt trước khi hiển thị.",
+		"message": "Chúng tôi đã nhận được bình luận của bạn. Bình luận sẽ hiển thị sau khi được duyệt.",
 	})
 }
 

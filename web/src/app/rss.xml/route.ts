@@ -42,7 +42,7 @@ export async function GET() {
   <channel>
     <title>Hỏi Đúng Chỗ</title>
     <link>${escXML(siteUrl)}</link>
-    <description>Công cụ số cho người kinh doanh online và doanh nghiệp nhỏ</description>
+    <description>Công cụ số và hướng dẫn vận hành thực tế</description>
     <language>vi</language>
     ${items
       .map(

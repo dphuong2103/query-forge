@@ -27,7 +27,7 @@ export async function generateMetadata({
   const canonical = `${siteUrl}/the/${encodeURIComponent(decoded)}`;
   return {
     title: `Chủ đề #${decoded}`,
-    description: `Danh sách bài viết hướng dẫn liên quan đến #${decoded} trên Hỏi Đúng Chỗ.`,
+    description: `Các bài hướng dẫn về #${decoded} trên Hỏi Đúng Chỗ.`,
     alternates: { canonical },
     robots: { index: false, follow: true },
     openGraph: {
@@ -35,14 +35,14 @@ export async function generateMetadata({
       locale: "vi_VN",
       siteName: SITE_NAME,
       title: `Chủ đề #${decoded} — ${SITE_NAME}`,
-      description: `Danh sách bài viết hướng dẫn liên quan đến #${decoded}.`,
+      description: `Các bài hướng dẫn về #${decoded} trên Hỏi Đúng Chỗ.`,
       url: canonical,
       images: [`${siteUrl}/covers/default-og.png`],
     },
     twitter: {
       card: "summary_large_image",
       title: `Chủ đề #${decoded} — ${SITE_NAME}`,
-      description: `Danh sách bài viết hướng dẫn liên quan đến #${decoded}.`,
+      description: `Các bài hướng dẫn về #${decoded} trên Hỏi Đúng Chỗ.`,
       images: [`${siteUrl}/covers/default-og.png`],
     },
   };
@@ -83,7 +83,7 @@ export default async function TagListingPage({
             <span aria-hidden="true">/</span>
             <span className="font-code text-editorial-ink">#{payload.tag}</span>
           </nav>
-          <span className="kicker">Tập hợp theo từ khóa</span>
+          <span className="kicker">Theo từ khóa</span>
           <h1 className="font-serif text-[34px] leading-[1.18] font-medium text-editorial-ink">
             Chủ đề <span className="font-code text-[28px] text-editorial-accent">#{payload.tag}</span>
           </h1>

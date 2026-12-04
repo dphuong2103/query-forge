@@ -11,7 +11,7 @@ const canonical = `${siteUrl}/chinh-sach-bao-mat`;
 export const metadata: Metadata = {
   title: "Chính sách bảo mật",
   description:
-    "Cách Hỏi Đúng Chỗ (hoidungcho.com) thu thập tối thiểu và bảo vệ dữ liệu độc giả khi gửi bình luận hoặc liên hệ.",
+    "Cách Hỏi Đúng Chỗ (hoidungcho.com) giới hạn lượng dữ liệu thu thập và bảo vệ dữ liệu khi bạn bình luận hoặc liên hệ.",
   alternates: { canonical },
   openGraph: {
     type: "website",
@@ -44,10 +44,10 @@ export default async function PrivacyPolicyPage() {
 
         <div className="flex flex-col gap-5 text-[18px] leading-[1.7] text-editorial-ink">
           <p>
-            <strong>Hỏi Đúng Chỗ</strong> hạn chế tối đa việc thu thập dữ liệu cá nhân và không nhúng tiện ích bình luận của bên thứ ba theo dõi hành vi đọc.
+            <strong>Hỏi Đúng Chỗ</strong> chỉ thu thập dữ liệu cá nhân cần thiết và không dùng tiện ích bình luận của bên thứ ba có chức năng theo dõi hoạt động đọc.
           </p>
           <p>
-            Khi bạn để lại bình luận hoặc báo nội dung sai trong mục Thảo luận, tên hiển thị và nội dung sẽ được lưu để kiểm duyệt. Nếu bạn cung cấp email (không bắt buộc), email chỉ dùng để thông báo khi tòa soạn phản hồi và tuyệt đối không hiển thị công khai hoặc chia sẻ với bên thứ ba.
+            Khi bạn bình luận hoặc báo lỗi trong mục Thảo luận, chúng tôi lưu tên hiển thị và nội dung để duyệt. Nếu bạn để lại email, chúng tôi chỉ dùng địa chỉ này để báo khi tòa soạn phản hồi, không hiển thị công khai hay chia sẻ với bên thứ ba.
           </p>
         </div>
       </main>

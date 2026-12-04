@@ -95,7 +95,7 @@ export default function PublicHeader({
             <button
               type="button"
               onClick={() => setMenuOpen(true)}
-              aria-label="Mở trình đơn"
+              aria-label="Mở menu"
               aria-expanded={menuOpen}
               aria-controls="mobile-fullscreen-nav"
               className="lg:hidden inline-flex items-center justify-center w-10 h-10 text-editorial-ink hover:text-editorial-accent transition-colors duration-150"
@@ -125,7 +125,7 @@ export default function PublicHeader({
           id="mobile-fullscreen-nav"
           role="dialog"
           aria-modal="true"
-          aria-label="Trình đơn điều hướng"
+          aria-label="Menu điều hướng"
           className="fixed inset-0 z-50 bg-editorial-paper text-editorial-ink flex flex-col lg:hidden overflow-y-auto"
         >
           <div className="px-4 sm:px-6 h-16 border-b border-editorial-hairline flex items-center justify-between shrink-0">
@@ -146,7 +146,7 @@ export default function PublicHeader({
             <button
               type="button"
               onClick={() => setMenuOpen(false)}
-              aria-label="Đóng trình đơn"
+              aria-label="Đóng menu"
               className="inline-flex items-center justify-center h-10 px-2 text-sm text-editorial-ink hover:text-editorial-accent"
             >
               Đóng

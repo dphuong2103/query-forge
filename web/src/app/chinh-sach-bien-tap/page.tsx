@@ -9,25 +9,25 @@ const siteUrl = getSiteUrl();
 const canonical = `${siteUrl}/chinh-sach-bien-tap`;
 
 export const metadata: Metadata = {
-  title: "Chính sách biên tập & Kiểm chứng",
+  title: "Chính sách biên tập và kiểm chứng",
   description:
-    "Nguyên tắc đối chiếu tài liệu chính thức, kiểm duyệt thủ công, phạm vi áp dụng và xử lý bình luận phản hồi tại Hỏi Đúng Chỗ.",
+    "Cách Hỏi Đúng Chỗ đối chiếu tài liệu chính thức, rà soát bài viết, nêu phạm vi áp dụng và duyệt bình luận.",
   alternates: { canonical },
   openGraph: {
     type: "website",
     locale: "vi_VN",
     siteName: SITE_NAME,
-    title: `Chính sách biên tập — ${SITE_NAME}`,
+    title: `Chính sách biên tập và kiểm chứng — ${SITE_NAME}`,
     description:
-      "Nguyên tắc đối chiếu tài liệu chính thức và kiểm duyệt bình luận tại Hỏi Đúng Chỗ.",
+      "Cách Hỏi Đúng Chỗ đối chiếu tài liệu chính thức, rà soát bài viết, nêu phạm vi áp dụng và duyệt bình luận.",
     url: canonical,
     images: [`${siteUrl}/covers/default-og.png`],
   },
   twitter: {
     card: "summary_large_image",
-    title: `Chính sách biên tập — ${SITE_NAME}`,
+    title: `Chính sách biên tập và kiểm chứng — ${SITE_NAME}`,
     description:
-      "Nguyên tắc đối chiếu tài liệu chính thức và kiểm duyệt bình luận tại Hỏi Đúng Chỗ.",
+      "Cách Hỏi Đúng Chỗ đối chiếu tài liệu chính thức, rà soát bài viết, nêu phạm vi áp dụng và duyệt bình luận.",
     images: [`${siteUrl}/covers/default-og.png`],
   },
 };
@@ -40,30 +40,25 @@ export default async function EditorialPolicyPage() {
         <header className="border-b border-editorial-hairline pb-6 flex flex-col gap-3">
           <span className="kicker">Chuẩn mực E-E-A-T</span>
           <h1 className="font-serif text-[36px] sm:text-[42px] leading-[1.16] font-medium tracking-[-0.02em] text-editorial-ink">
-            Chính sách biên tập &amp; Kiểm chứng
+            Chính sách biên tập và kiểm chứng
           </h1>
         </header>
 
         <ul className="flex flex-col divide-y divide-editorial-hairline border-b border-editorial-hairline text-[18px] leading-[1.7] text-editorial-ink">
           <li className="py-5 first:pt-0">
-            <strong className="font-semibold">Dẫn chứng tài liệu chính thức:</strong>{" "}
-            Mọi bước cấu hình đều đối chiếu tài liệu gốc của nhà cung cấp và ghi rõ ngày truy cập trong mục Nguồn tham khảo.
+            Chúng tôi đối chiếu từng bước cấu hình với tài liệu gốc của nhà cung cấp và ghi ngày truy cập trong mục <strong>Nguồn tham khảo</strong>.
           </li>
           <li className="py-5">
-            <strong className="font-semibold">Kiểm duyệt con người bắt buộc:</strong>{" "}
-            Không bật tự xuất bản hàng loạt; mỗi bài đều có người viết và người duyệt rà soát theo checklist 4 tiêu chí trước khi đăng.
+            Chúng tôi không tự động xuất bản hàng loạt. Trước khi đăng, mỗi bài đều có người viết và người duyệt rà soát theo 4 tiêu chí.
           </li>
           <li className="py-5">
-            <strong className="font-semibold">Không bịa đặt trải nghiệm thử nghiệm:</strong>{" "}
-            Mọi bài viết đều nêu rõ mục <em>Phạm vi &amp; Giới hạn</em> và chỉ sử dụng ảnh chụp thật hoặc sơ đồ kỹ thuật chuẩn xác.
+            Chúng tôi chỉ mô tả những thử nghiệm đã thực hiện. Mỗi bài đều có mục <em>Phạm vi &amp; Giới hạn</em> và chỉ dùng ảnh chụp thật hoặc sơ đồ kỹ thuật chính xác.
           </li>
           <li className="py-5">
-            <strong className="font-semibold">Không bao phủ chủ đề YMYL nhạy cảm:</strong>{" "}
-            Từ chối nội dung chẩn đoán y tế, tư vấn pháp lý, kê khai thuế, đầu tư tài chính cá nhân và hồ sơ visa/nhập cư.
+            Chúng tôi không đăng nội dung YMYL về chẩn đoán y tế, tư vấn pháp lý, kê khai thuế, đầu tư tài chính cá nhân hoặc hồ sơ visa và nhập cư.
           </li>
           <li className="py-5">
-            <strong className="font-semibold">Thảo luận &amp; Đính chính từ độc giả:</strong>{" "}
-            Độc giả có thể gửi câu hỏi tiếp theo (<em>Hỏi thêm</em>) hoặc báo thông tin đã thay đổi (<em>Báo nội dung sai hoặc đã cũ</em>) trực tiếp trong mục Thảo luận cuối mỗi bài viết. Mọi bình luận đều được kiểm duyệt trước khi hiển thị để chống spam; khi phản hồi dẫn tới cập nhật bài viết, ngày cập nhật ở đầu bài sẽ được làm mới và bình luận được gắn nhãn <em>Đã cập nhật vào bài</em>.
+            Ở mục <strong>Thảo luận</strong> cuối mỗi bài, bạn có thể chọn <em>Hỏi thêm</em> hoặc <em>Báo nội dung sai hoặc đã cũ</em>. Chúng tôi duyệt bình luận trước khi hiển thị để lọc spam. Nếu phản hồi dẫn đến chỉnh sửa, chúng tôi đổi ngày cập nhật ở đầu bài và gắn nhãn <em>Đã cập nhật vào bài</em> cho bình luận đó.
           </li>
         </ul>
       </main>

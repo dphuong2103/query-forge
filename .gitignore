@@ -6,6 +6,7 @@ personal
 personal.pub
 *.pem
 *.key
+*.local.md
 
 # Go
 /bin/

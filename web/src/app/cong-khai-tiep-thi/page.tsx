@@ -11,7 +11,7 @@ const canonical = `${siteUrl}/cong-khai-tiep-thi`;
 export const metadata: Metadata = {
   title: "Công khai liên kết tiếp thị",
   description:
-    "Chính sách minh bạch về liên kết tiếp thị (affiliate) trên Hỏi Đúng Chỗ (hoidungcho.com).",
+    "Cách Hỏi Đúng Chỗ (hoidungcho.com) sử dụng liên kết tiếp thị (affiliate).",
   alternates: { canonical },
   openGraph: {
     type: "website",
@@ -19,7 +19,7 @@ export const metadata: Metadata = {
     siteName: SITE_NAME,
     title: `Công khai liên kết tiếp thị — ${SITE_NAME}`,
     description:
-      "Chính sách minh bạch về liên kết tiếp thị (affiliate) trên Hỏi Đúng Chỗ.",
+      "Cách Hỏi Đúng Chỗ (hoidungcho.com) sử dụng liên kết tiếp thị (affiliate).",
     url: canonical,
     images: [`${siteUrl}/covers/default-og.png`],
   },
@@ -27,7 +27,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: `Công khai liên kết tiếp thị — ${SITE_NAME}`,
     description:
-      "Chính sách minh bạch về liên kết tiếp thị (affiliate) trên Hỏi Đúng Chỗ.",
+      "Cách Hỏi Đúng Chỗ (hoidungcho.com) sử dụng liên kết tiếp thị (affiliate).",
     images: [`${siteUrl}/covers/default-og.png`],
   },
 };
@@ -46,11 +46,10 @@ export default async function AffiliateDisclosurePage() {
 
         <div className="flex flex-col gap-5 text-[18px] leading-[1.7] text-editorial-ink">
           <p>
-            Để duy trì hoạt động biên tập, đối chiếu tài liệu và hạ tầng miễn phí cho độc giả, một số bài viết trên{" "}
-            <strong>Hỏi Đúng Chỗ</strong> có thể chứa liên kết tiếp thị (affiliate) tới các dịch vụ phần mềm, tên miền hoặc hosting được nhắc tới trong hướng dẫn.
+            Một số bài trên <strong>Hỏi Đúng Chỗ</strong> có thể dùng liên kết tiếp thị (affiliate) đến dịch vụ phần mềm, tên miền hoặc hosting được nhắc trong bài. Các liên kết này giúp duy trì việc biên tập, đối chiếu tài liệu và vận hành website miễn phí cho độc giả.
           </p>
           <p>
-            Nếu bạn đăng ký dịch vụ qua liên kết đó, chúng tôi có thể nhận một khoản hoa hồng nhỏ mà không phát sinh thêm chi phí nào cho bạn. Hoa hồng không bao giờ quyết định tính chính xác kỹ thuật hoặc thứ tự khuyến nghị trong bài viết.
+            Nếu bạn đăng ký dịch vụ qua liên kết đó, chúng tôi có thể nhận một khoản hoa hồng nhỏ. Bạn vẫn trả mức phí thông thường. Khoản hoa hồng không ảnh hưởng đến nội dung kiểm chứng kỹ thuật hay thứ tự khuyến nghị trong bài.
           </p>
         </div>
       </main>

@@ -501,7 +501,7 @@ export default async function ArticleDetailPage({
                 className="pt-8 border-t border-editorial-hairline flex flex-col gap-4"
               >
                 <h2 id="affiliate-heading" className="kicker">
-                  Công cụ được nhắc đến &amp; Công khai liên kết
+                  Công cụ và liên kết tiếp thị
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 border-y border-editorial-hairline py-4">
                   {article.affiliate_tools_json.map((tool, i) => (
@@ -522,7 +522,7 @@ export default async function ArticleDetailPage({
                   ))}
                 </div>
                 <p className="text-[14px] leading-6 text-editorial-secondary">
-                  Một số liên kết trên là liên kết tiếp thị — chúng tôi có thể nhận hoa hồng nhỏ mà không làm tăng chi phí của bạn và không ảnh hưởng tới kết quả đối chiếu kỹ thuật (
+                  Chúng tôi có thể nhận một khoản hoa hồng nhỏ từ một số liên kết tiếp thị ở trên. Khoản này không làm tăng chi phí của bạn hay ảnh hưởng đến kết quả kiểm chứng kỹ thuật (
                   <Link
                     href="/cong-khai-tiep-thi"
                     className="text-editorial-ink underline decoration-editorial-hairline underline-offset-4 hover:text-editorial-accent"
@@ -540,7 +540,7 @@ export default async function ArticleDetailPage({
               </section>
             ) : (
               <p className="text-[15px] leading-6 text-editorial-secondary pt-2">
-                Nội dung được biên tập và đối chiếu theo tài liệu chính thức tại thời điểm cập nhật.{" "}
+                Khi cập nhật bài, chúng tôi biên tập và đối chiếu nội dung với tài liệu chính thức.{" "}
                 <span
                   className="font-serif text-[24px] leading-none text-editorial-accent select-none"
                   aria-hidden="true"

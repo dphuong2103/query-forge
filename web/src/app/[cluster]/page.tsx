@@ -164,7 +164,7 @@ export default async function ClusterHubPage({
 
         {data.articles.length === 0 ? (
           <p className="text-[16px] leading-7 text-editorial-secondary">
-            Chuyên mục này đang được biên tập và sẽ hiển thị bài viết ngay khi hoàn tất đối chiếu nguồn chính thức.
+            Chúng tôi đang chuẩn bị bài hướng dẫn cho chuyên mục này. Bài sẽ được đăng sau khi đối chiếu với tài liệu chính thức.
           </p>
         ) : (
           <div className="divide-y divide-editorial-hairline border-b border-editorial-hairline">

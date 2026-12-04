@@ -25,13 +25,13 @@ var pilotClusters = []pilotClusterSeed{
 	{
 		Slug:        "email-workspace",
 		Name:        "Email & Workspace",
-		Description: "Cấu hình email tên miền riêng, Google Workspace, Microsoft 365, SPF/DKIM/DMARC.",
+		Description: "Thiết lập email tên miền riêng với Google Workspace, Microsoft 365 và cấu hình SPF/DKIM/DMARC.",
 		Incumbents:  []string{"tenten.vn", "matbao.net", "pavietnam.vn", "inet.vn"},
 	},
 	{
 		Slug:        "ban-hang-quoc-te",
 		Name:        "Bán hàng quốc tế",
-		Description: "Quy trình kỹ thuật và vận hành công cụ cho Etsy, Shopify, Payoneer, tài khoản bán hàng xuyên biên giới.",
+		Description: "Hướng dẫn thiết lập và vận hành tài khoản bán hàng quốc tế với Etsy, Shopify và Payoneer.",
 		Incumbents:  []string{"sapo.vn", "haravan.com", "kiotviet.vn", "fptshop.com.vn"},
 	},
 	{
@@ -43,7 +43,7 @@ var pilotClusters = []pilotClusterSeed{
 	{
 		Slug:        "wordpress-hosting",
 		Name:        "WordPress & Hosting",
-		Description: "Quản trị WordPress, Nginx/MariaDB, DNS Cloudflare, backup và tối ưu tốc độ hosting.",
+		Description: "Quản trị WordPress và Nginx/MariaDB, cấu hình DNS trên Cloudflare, sao lưu và cải thiện tốc độ website.",
 		Incumbents:  []string{"azdigi.com", "vietnix.vn", "matbao.net", "tinohost.com"},
 	},
 }
@@ -77,7 +77,7 @@ func run() error {
 		Domain:              "hoidungcho.com",
 		Language:            "vi",
 		CountryCode:         "VN",
-		UmbrellaDescription: "Công cụ số cho người kinh doanh online và doanh nghiệp nhỏ",
+		UmbrellaDescription: "Công cụ số và hướng dẫn vận hành thực tế",
 		IsActive:            true,
 	})
 	if err != nil {

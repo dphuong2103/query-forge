@@ -32,7 +32,7 @@ export default function CodeBlock({
           onClick={handleCopy}
           className="font-sans text-[12px] font-medium text-editorial-ink hover:text-editorial-accent transition-colors"
         >
-          {copied ? "Đã chép" : "Sao chép"}
+          {copied ? "Đã sao chép" : "Sao chép"}
         </button>
       </div>
       <pre className="p-4 overflow-x-auto font-code text-[14px] leading-[22px] text-editorial-ink">

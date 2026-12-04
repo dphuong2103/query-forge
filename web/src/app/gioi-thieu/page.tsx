@@ -47,17 +47,16 @@ export default async function AboutPage() {
 
         <div className="flex flex-col gap-5 text-[18px] leading-[1.7] text-editorial-ink">
           <p>
-            <strong>Hỏi Đúng Chỗ</strong> (hoidungcho.com) là chuyên trang hướng dẫn kỹ thuật và vận hành thực tế về{" "}
-            <strong>{nav.site.umbrella_description}</strong>. Chúng tôi tập trung giải quyết những lỗi thật, cấu hình thật mà người dùng Việt Nam thường gặp khi làm việc với email tên miền riêng, bán hàng quốc tế, tự động hoá và WordPress.
+            <strong>Hỏi Đúng Chỗ</strong> (hoidungcho.com) là chuyên trang hướng dẫn kỹ thuật về công cụ số. Chúng tôi hướng dẫn cách thiết lập và xử lý các lỗi người dùng Việt Nam thường gặp khi dùng email tên miền riêng, bán hàng quốc tế, tự động hoá và WordPress.
           </p>
           <p>
-            Mỗi bài hướng dẫn được tổng hợp có cấu trúc từ tài liệu gốc của nhà cung cấp (Google Workspace, Cloudflare, Payoneer, Etsy, WordPress, MariaDB…) và bắt buộc qua bước đối chiếu, kiểm chứng thủ công trước khi xuất bản.
+            Chúng tôi viết hướng dẫn dựa trên tài liệu gốc của nhà cung cấp (Google Workspace, Cloudflare, Payoneer, Etsy, WordPress, MariaDB…). Biên tập viên đối chiếu và kiểm chứng từng bài trước khi đăng.
           </p>
         </div>
 
         <section className="pt-8 border-t border-editorial-hairline flex flex-col gap-4">
           <h2 className="font-serif text-[26px] leading-[32px] font-medium text-editorial-ink">
-            Người viết &amp; Người duyệt
+            Người viết và người duyệt
           </h2>
           <div className="divide-y divide-editorial-hairline border-y border-editorial-hairline">
             <div className="py-4 flex flex-col gap-1">
@@ -70,10 +69,10 @@ export default async function AboutPage() {
             </div>
             <div className="py-4 flex flex-col gap-1">
               <h3 className="font-serif text-[20px] font-medium text-editorial-ink">
-                Lan Anh — Kiểm chứng nội dung &amp; Vận hành
+                Lan Anh — Kiểm chứng nội dung và vận hành
               </h3>
               <p className="text-[15px] leading-6 text-editorial-secondary">
-                Phụ trách đối chiếu liên kết tài liệu chính thức, rà soát phạm vi áp dụng và tiếp nhận phản hồi từ mục Thảo luận.
+                Phụ trách kiểm tra liên kết đến tài liệu chính thức, rà soát phạm vi áp dụng và tiếp nhận phản hồi từ mục Thảo luận.
               </p>
             </div>
           </div>

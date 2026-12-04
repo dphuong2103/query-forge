@@ -67,7 +67,7 @@ export const CANONICAL_CATEGORIES: PublicHubItem[] = [
     slug: "email-workspace",
     name: "Email & Workspace",
     description:
-      "Cấu hình DNS xác thực thư, chuyển đổi hộp thư doanh nghiệp và xử lý lỗi gửi nhận.",
+      "Cấu hình DNS để xác thực email, chuyển hộp thư doanh nghiệp và khắc phục lỗi gửi nhận.",
     published_article_count: 0,
     is_indexable: false,
   },
@@ -75,7 +75,7 @@ export const CANONICAL_CATEGORIES: PublicHubItem[] = [
     slug: "ban-hang-quoc-te",
     name: "Bán hàng quốc tế",
     description:
-      "Thủ tục xác minh tài khoản, giải quyết giữ lệnh thanh toán và vận hành sàn xuyên biên giới.",
+      "Xác minh tài khoản, xử lý khoản thanh toán bị giữ và vận hành gian hàng quốc tế.",
     published_article_count: 0,
     is_indexable: false,
   },
@@ -91,7 +91,7 @@ export const CANONICAL_CATEGORIES: PublicHubItem[] = [
     slug: "wordpress-hosting",
     name: "WordPress & Hosting",
     description:
-      "Khắc phục sự cố cơ sở dữ liệu, cấu hình Nginx/SSL Cloudflare và bảo trì máy chủ web.",
+      "Xử lý lỗi cơ sở dữ liệu, cấu hình Nginx và SSL của Cloudflare, bảo trì máy chủ web.",
     published_article_count: 0,
     is_indexable: false,
   },
@@ -122,7 +122,7 @@ export async function fetchPublicSiteNav(): Promise<PublicSiteNav> {
       domain: "hoidungcho.com",
       language: "vi",
       umbrella_description:
-        "Công cụ số cho người kinh doanh online và doanh nghiệp nhỏ",
+        "Công cụ số và hướng dẫn vận hành thực tế",
       hub_min_published_articles: 5,
     },
     hubs: [],

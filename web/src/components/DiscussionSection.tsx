@@ -161,7 +161,7 @@ export default function DiscussionSection({
           kind: "success",
           text:
             data.message ||
-            "Bình luận đã được ghi nhận và đang chờ biên tập viên duyệt trước khi hiển thị.",
+            "Chúng tôi đã nhận được bình luận của bạn. Bình luận sẽ hiển thị sau khi được duyệt.",
         });
         setBody("");
         setAuthorName("");
@@ -203,7 +203,7 @@ export default function DiscussionSection({
         className="flex flex-col gap-4 pb-8 border-b border-editorial-hairline"
       >
         <fieldset className="flex flex-wrap items-center gap-2">
-          <legend className="sr-only">Mục đích bình luận</legend>
+          <legend className="sr-only">Loại bình luận</legend>
           <button
             type="button"
             onClick={() => setCommentType("question")}
@@ -251,7 +251,7 @@ export default function DiscussionSection({
           >
             {commentType === "question"
               ? "Câu hỏi hoặc tình huống bạn đang gặp *"
-              : "Mô tả mục chưa chính xác hoặc giao diện đã thay đổi *"}
+              : "Phần hướng dẫn nào chưa đúng hoặc đã thay đổi? *"}
           </label>
           <textarea
             id="comment-body"
@@ -263,8 +263,8 @@ export default function DiscussionSection({
             onChange={(e) => setBody(e.target.value)}
             placeholder={
               commentType === "question"
-                ? "Bạn đã làm đến bước nào và gặp thông báo lỗi cụ thể gì?"
-                : "Ví dụ: Bước 3 trên Google Admin Console đã đổi tên mục..."
+                ? "Bạn làm đến bước nào và thấy thông báo lỗi gì?"
+                : "Ví dụ: Tên mục ở bước 3 trên Google Admin Console đã thay đổi..."
             }
             className="w-full bg-editorial-paper border border-editorial-hairline px-3.5 py-2.5 text-[15px] leading-6 text-editorial-ink placeholder:text-editorial-secondary focus:border-editorial-ink focus:outline-none"
           />
@@ -308,7 +308,7 @@ export default function DiscussionSection({
               className="w-full bg-editorial-paper border border-editorial-hairline px-3 py-2 text-[14px] text-editorial-ink placeholder:text-editorial-secondary focus:border-editorial-ink focus:outline-none"
             />
             <span className="text-[12px] text-editorial-secondary">
-              Chỉ để báo khi có trả lời, không hiển thị công khai.
+              Email chỉ dùng để báo khi có phản hồi và được giữ riêng tư.
             </span>
           </div>
         </div>

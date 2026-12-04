@@ -44,12 +44,11 @@ export default async function ContactPage() {
 
         <div className="flex flex-col gap-5 text-[18px] leading-[1.7] text-editorial-ink">
           <p>
-            Nếu bạn phát hiện bước hướng dẫn đã cũ, liên kết tài liệu gốc thay đổi hoặc muốn đặt câu hỏi mới về{" "}
-            {nav.site.umbrella_description}, cách nhanh nhất là chọn mục{" "}
-            <strong>Thảo luận</strong> ở cuối bài viết liên quan.
+            Nếu một bước hướng dẫn đã cũ, liên kết đến tài liệu gốc đã đổi hoặc bạn có câu hỏi mới về công cụ số, cách nhanh nhất là gửi phản hồi ở mục{" "}
+            <strong>Thảo luận</strong> cuối bài liên quan.
           </p>
           <p>
-            Với các trao đổi khác gửi tới ban biên tập, vui lòng viết thư về{" "}
+            Với các trao đổi khác, bạn có thể gửi email cho ban biên tập qua{" "}
             <a
               href="mailto:bientap@hoidungcho.com"
               className="font-code text-[16px] text-editorial-accent hover:underline"

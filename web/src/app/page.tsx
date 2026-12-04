@@ -14,9 +14,9 @@ export const dynamic = "force-dynamic";
 const siteUrl = getSiteUrl();
 
 export const metadata: Metadata = {
-  title: `${SITE_NAME} — Câu trả lời tiếng Việt cho câu hỏi thật`,
+  title: `${SITE_NAME} — Hướng dẫn sử dụng công cụ số`,
   description:
-    "Hướng dẫn kỹ thuật và vận hành công cụ số bằng tiếng Việt cho người kinh doanh online và doanh nghiệp nhỏ, đối chiếu trực tiếp tài liệu chính thức.",
+    "Hướng dẫn kỹ thuật bằng tiếng Việt về cách sử dụng công cụ số, có đối chiếu với tài liệu chính thức.",
   alternates: { canonical: siteUrl },
   robots: {
     index: true,
@@ -27,24 +27,24 @@ export const metadata: Metadata = {
     type: "website",
     locale: "vi_VN",
     siteName: SITE_NAME,
-    title: `${SITE_NAME} — Câu trả lời tiếng Việt cho câu hỏi thật`,
+    title: `${SITE_NAME} — Hướng dẫn sử dụng công cụ số`,
     description:
-      "Hướng dẫn kỹ thuật và vận hành công cụ số bằng tiếng Việt cho người kinh doanh online và doanh nghiệp nhỏ, đối chiếu trực tiếp tài liệu chính thức.",
+      "Hướng dẫn kỹ thuật bằng tiếng Việt về cách sử dụng công cụ số, có đối chiếu với tài liệu chính thức.",
     url: siteUrl,
     images: [
       {
         url: `${siteUrl}/covers/default-og.png`,
         width: 1200,
         height: 630,
-        alt: `${SITE_NAME} — Hướng dẫn thực tế có dẫn chứng nguồn chính thức`,
+        alt: `${SITE_NAME} — Hướng dẫn thực tế dựa trên tài liệu chính thức`,
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: `${SITE_NAME} — Câu trả lời tiếng Việt cho câu hỏi thật`,
+    title: `${SITE_NAME} — Hướng dẫn sử dụng công cụ số`,
     description:
-      "Hướng dẫn kỹ thuật và vận hành công cụ số bằng tiếng Việt cho người kinh doanh online và doanh nghiệp nhỏ.",
+      "Hướng dẫn kỹ thuật bằng tiếng Việt về cách sử dụng công cụ số, có đối chiếu với tài liệu chính thức.",
     images: [`${siteUrl}/covers/default-og.png`],
   },
 };
@@ -123,10 +123,10 @@ export default async function HomePage() {
           className="border-b border-editorial-hairline pb-6 flex flex-col gap-2"
         >
           <h1 className="sr-only">
-            Hỏi Đúng Chỗ — Câu trả lời tiếng Việt cho câu hỏi kỹ thuật và vận hành công cụ số
+            Hỏi Đúng Chỗ — Hướng dẫn kỹ thuật và xử lý sự cố khi dùng công cụ số
           </h1>
           <p className="font-serif text-[22px] sm:text-[26px] leading-[1.4] font-medium tracking-[-0.01em] text-editorial-ink max-w-4xl">
-            Hướng dẫn tiếng Việt giải quyết các lỗi kỹ thuật về email tên miền, bán hàng quốc tế, tự động hoá và WordPress cho người kinh doanh online và doanh nghiệp nhỏ — mỗi bài viết đều đối chiếu trực tiếp tài liệu chính thức và được biên tập viên kiểm chứng trước khi đăng.
+            Hướng dẫn xử lý lỗi khi dùng email tên miền, công cụ bán hàng quốc tế, tự động hoá và WordPress. Biên tập viên đối chiếu từng bài với tài liệu chính thức và kiểm chứng trước khi đăng.
           </p>
         </section>
 
@@ -169,7 +169,7 @@ export default async function HomePage() {
                 >
                   <img
                     src={featuredCover.webp}
-                    alt={`Bìa hướng dẫn: ${featured.title}`}
+                    alt={`Ảnh bìa hướng dẫn: ${featured.title}`}
                     width={1200}
                     height={630}
                     loading="eager"
@@ -216,7 +216,7 @@ export default async function HomePage() {
                     >
                       <img
                         src={cover.smWebp}
-                        alt={`Bìa hướng dẫn: ${item.title}`}
+                        alt={`Ảnh bìa hướng dẫn: ${item.title}`}
                         width={640}
                         height={360}
                         loading="lazy"
@@ -261,7 +261,7 @@ export default async function HomePage() {
               Theo chuyên mục
             </h2>
             <span className="text-[13px] text-editorial-secondary">
-              4 nhóm vấn đề cốt lõi
+              4 nhóm hướng dẫn
             </span>
           </div>
 
@@ -287,7 +287,7 @@ export default async function HomePage() {
 
                 {cat.articles.length === 0 ? (
                   <p className="text-[14px] text-editorial-secondary py-3 border-t border-editorial-hairline">
-                    Chuyên mục đang được biên tập và kiểm chứng bài viết mới.
+                    Chúng tôi đang biên tập và kiểm chứng bài hướng dẫn cho chuyên mục này.
                   </p>
                 ) : (
                   <ul className="divide-y divide-editorial-hairline border-t border-editorial-hairline">
@@ -331,7 +331,7 @@ export default async function HomePage() {
               href="/gioi-thieu"
               className="text-[14px] font-medium text-editorial-accent hover:underline"
             >
-              Tìm hiểu thêm về quy trình tại trang Giới thiệu →
+              Xem quy trình kiểm chứng trên trang Giới thiệu →
             </Link>
           </div>
 
@@ -345,10 +345,10 @@ export default async function HomePage() {
               </span>
               <div className="flex flex-col gap-1">
                 <h3 className="font-serif text-[20px] leading-7 font-medium text-editorial-ink">
-                  Chọn câu hỏi thật
+                  Chọn vấn đề thực tế
                 </h3>
                 <p className="text-[14px] leading-6 text-editorial-secondary">
-                  Bắt đầu từ lỗi cụ thể mà người kinh doanh online và doanh nghiệp nhỏ gặp thực tế.
+                  Chúng tôi chọn những lỗi cụ thể khi người dùng sử dụng công cụ số.
                 </p>
               </div>
             </div>
@@ -365,7 +365,7 @@ export default async function HomePage() {
                   Đối chiếu tài liệu gốc
                 </h3>
                 <p className="text-[14px] leading-6 text-editorial-secondary">
-                  Mọi thông số và bước cấu hình đều gắn nguồn chính thức kèm ngày truy cập rõ ràng.
+                  Mỗi thông số và bước cấu hình đều có nguồn chính thức kèm ngày truy cập.
                 </p>
               </div>
             </div>
@@ -382,7 +382,7 @@ export default async function HomePage() {
                   Biên tập viên rà soát
                 </h3>
                 <p className="text-[14px] leading-6 text-editorial-secondary">
-                  Không tự động xuất bản; mọi bài viết đều có người duyệt và phạm vi áp dụng minh bạch.
+                  Người duyệt rà soát từng bài trước khi đăng và kiểm tra xem bài đã nêu rõ phạm vi áp dụng chưa.
                 </p>
               </div>
             </div>
