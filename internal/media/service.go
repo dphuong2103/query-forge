@@ -1,6 +1,7 @@
 package media
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,6 +58,50 @@ func FormatMarkdownSnippet(publicURL string, width, height int, altText, caption
 		return fmt.Sprintf(`![%s](%s "%s")`, alt, urlWithDims, capClean)
 	}
 	return fmt.Sprintf(`![%s](%s)`, alt, urlWithDims)
+}
+
+// SaveGeneratedSVG persists a server-generated visual guide SVG through the
+// configured storage backend (local or S3/R2) and records it in media_assets.
+func (s *Service) SaveGeneratedSVG(
+	ctx context.Context,
+	articleID uuid.UUID,
+	altText string,
+	caption string,
+	svgBytes []byte,
+	width int,
+	height int,
+	uploadedBy pgtype.UUID,
+) (sqlc.MediaAsset, string, error) {
+	siteRow, err := s.queries.GetSiteBySlug(ctx, site.DefaultSiteSlug)
+	if err != nil {
+		return sqlc.MediaAsset{}, "", fmt.Errorf("site not found: %w", err)
+	}
+	now := time.Now().UTC()
+	objectKey := fmt.Sprintf("%04d/%02d/guide-%s.svg", now.Year(), int(now.Month()), uuid.NewString())
+	publicURL, err := s.storage.Put(ctx, objectKey, svgBytes, "image/svg+xml")
+	if err != nil {
+		return sqlc.MediaAsset{}, "", fmt.Errorf("store generated diagram: %w", err)
+	}
+	asset, err := s.queries.InsertMediaAsset(ctx, sqlc.InsertMediaAssetParams{
+		SiteID:         siteRow.ID,
+		ArticleID:      pgtype.UUID{Bytes: articleID, Valid: true},
+		StorageBackend: s.storage.Backend(),
+		ObjectKey:      objectKey,
+		PublicUrl:      publicURL,
+		MimeType:       "image/svg+xml",
+		ByteSize:       int64(len(svgBytes)),
+		Width:          int32(width),
+		Height:         int32(height),
+		AltText:        altText,
+		Caption:        caption,
+		UploadedBy:     uploadedBy,
+	})
+	if err != nil {
+		_ = s.storage.Delete(ctx, objectKey)
+		return sqlc.MediaAsset{}, "", err
+	}
+	md := FormatMarkdownSnippet(asset.PublicUrl, width, height, altText, caption)
+	return asset, md, nil
 }
 
 func (s *Service) HandleUpload(w http.ResponseWriter, r *http.Request) {
@@ -235,6 +280,10 @@ func (s *Service) HandleServeLocalUpload(w http.ResponseWriter, r *http.Request)
 	}
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if strings.HasSuffix(strings.ToLower(targetPath), ".svg") {
+		w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", "sandbox")
+	}
 	http.ServeFile(w, r, targetPath)
 }
 

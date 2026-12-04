@@ -502,3 +502,39 @@ func TestNeedsAttentionStatusEscalation(t *testing.T) {
 		t.Fatalf("expected NeedsAttentionError for draft JSON escalation, got: %v", err)
 	}
 }
+
+func TestParseAndValidateQAFlexibleFindings(t *testing.T) {
+	jobID := uuid.New()
+	articleID := uuid.New()
+
+	raw := fmt.Sprintf(`{
+		"job_id": "%s",
+		"article_id": "%s",
+		"status": "ok",
+		"passed": true,
+		"quality_score": 92,
+		"findings": [
+			"Thiếu 1 chú thích nhỏ",
+			{
+				"severity": "minor",
+				"type": "citation_completeness",
+				"description": "Cần bổ sung nguồn How to Contact Etsy Support."
+			}
+		],
+		"revision_request": ""
+	}`, jobID.String(), articleID.String())
+
+	got, err := handoff.ParseAndValidateQA(jobID, articleID, raw)
+	if err != nil {
+		t.Fatalf("expected flexible findings to parse cleanly, got: %v", err)
+	}
+	if len(got.Findings) != 2 {
+		t.Fatalf("expected 2 findings, got %d: %#v", len(got.Findings), got.Findings)
+	}
+	if got.Findings[0] != "Thiếu 1 chú thích nhỏ" {
+		t.Fatalf("unexpected finding[0]: %q", got.Findings[0])
+	}
+	if !strings.Contains(got.Findings[1], "[minor · citation_completeness]") || !strings.Contains(got.Findings[1], "Etsy Support") {
+		t.Fatalf("unexpected finding[1]: %q", got.Findings[1])
+	}
+}

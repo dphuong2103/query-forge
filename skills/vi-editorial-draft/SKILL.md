@@ -9,9 +9,10 @@ description: Vietnamese technical editorial writing skill for Hỏi Đúng Chỗ
 Transform a verified Research Report into a clear, natural Vietnamese technical guide (`step = draft`) for readers on `hoidungcho.com`.
 
 ## Mandatory Writing Rules
-1. **Natural Vietnamese, Zero Translationese:**
-   - Write as an experienced Vietnamese engineer helping a colleague — direct, calm, practical, concise.
-   - Keep standard technical terms in English when Vietnamese readers actually use them (`SPF`, `DKIM`, `DMARC`, `TXT record`, `DNS lookup`, `Webhook`, `API key`).
+1. **Apply the installed `vietnamizer` skill (`enterprise-technical` / `technical-guide`):**
+   - Neutral, precise, action-oriented Vietnamese prose — zero translationese (avoid passive-voice calques, heavy nominalization, assistant filler lead-ins, and unnecessary mid-sentence dashes/colons).
+   - State conditions before actions; keep one clear action per step; freeze code, commands, YAML front-matter, schema keys, and URLs byte-for-byte.
+   - Keep standard technical terms and vendor UI labels in English when Vietnamese practitioners use them (`SPF`, `DKIM`, `DMARC`, `TXT record`, `DNS lookup`, `Webhook`, `API key`).
 2. **Direct Answer First (`direct_answer`):**
    - Summarize the concrete solution in 2–4 crisp sentences before diving into step-by-step instructions.
 3. **Strict Source Grounding (`## Claims-to-Sources`):**

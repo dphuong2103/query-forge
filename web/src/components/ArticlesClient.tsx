@@ -166,6 +166,7 @@ export default function ArticlesClient({
   const [error, setError] = useState<string | null>(null);
   const [qaJobId, setQaJobId] = useState<string | null>(null);
   const [qaRun, setQaRun] = useState<InlineCLIRunRow | null>(null);
+  const [generatingDiagram, setGeneratingDiagram] = useState(false);
 
   // In-article AI revision loop state
   const [revInstruction, setRevInstruction] = useState("");
@@ -604,7 +605,48 @@ export default function ArticlesClient({
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={generatingDiagram}
+                      onClick={async () => {
+                        setError(null);
+                        setNotice(null);
+                        setGeneratingDiagram(true);
+                        try {
+                          const r = await fetch(
+                            `/api/admin/articles/${selected.id}/generate-diagram`,
+                            { method: "POST" }
+                          );
+                          const d = (await r.json().catch(() => ({}))) as {
+                            error?: string;
+                            body_markdown?: string;
+                            steps_count?: number;
+                          };
+                          if (!r.ok) {
+                            setError(
+                              d.error || "Không thể tạo ảnh sơ đồ quy trình"
+                            );
+                            return;
+                          }
+                          if (d.body_markdown) {
+                            setBodyMarkdown(d.body_markdown);
+                          }
+                          setNotice(
+                            `Đã tạo & chèn ảnh sơ đồ hướng dẫn (${d.steps_count || 0} bước) vào đầu bài viết — chuyển sang tab "Xem trước" để xem ảnh.`
+                          );
+                          await refreshList();
+                        } finally {
+                          setGeneratingDiagram(false);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded border border-light-admin-border hover:border-primary text-xs font-medium disabled:opacity-50"
+                      title="Tự động trích xuất các bước ## trong bài và vẽ ảnh sơ đồ minh họa SVG để người đọc dễ làm theo"
+                    >
+                      {generatingDiagram
+                        ? "Đang vẽ sơ đồ..."
+                        : "Tạo ảnh sơ đồ"}
+                    </button>
                     <button
                       type="button"
                       onClick={async () => {

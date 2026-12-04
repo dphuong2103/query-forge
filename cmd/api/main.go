@@ -69,6 +69,7 @@ func run() error {
 	}
 	mediaSvc := media.NewService(queries, mediaStore, logger)
 	cliRunnerSvc := clirunner.NewService(pool, handoffSvc, clirunner.CLIHomeDir(), logger)
+	cliRunnerSvc.SetMediaService(mediaSvc)
 	pipelineSvc.SetAutoCLIRunner(cliRunnerSvc)
 	handoffSvc.SetAutoCLIRunner(cliRunnerSvc)
 

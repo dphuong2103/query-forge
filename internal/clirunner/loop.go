@@ -20,7 +20,9 @@ import (
 
 	"github.com/orca/query-forge/internal/ai"
 	"github.com/orca/query-forge/internal/auth"
+	"github.com/orca/query-forge/internal/db/sqlc"
 	"github.com/orca/query-forge/internal/handoff"
+	"github.com/orca/query-forge/internal/media"
 	"github.com/orca/query-forge/internal/scoring"
 )
 
@@ -47,10 +49,10 @@ func DefaultLoopConfig() LoopConfig {
 		AutoReviseOnQAFail:       false,
 		MaxQAAutoRevisions:       1,
 		AllowWebSearchOnRevision: true,
-		ResearchPrompt:           "Ưu tiên tài liệu chính hãng mới nhất (Google Workspace Help, Microsoft Learn, Cloudflare Docs, IETF RFC, Payoneer/Stripe Help). Nêu rõ giới hạn kỹ thuật bằng con số cụ thể và khác biệt theo gói dịch vụ.",
-		DraftPrompt:              "Viết tiếng Việt tự nhiên như kỹ sư giàu kinh nghiệm hướng dẫn đồng nghiệp: đi thẳng vào cách làm, chia bước rõ ràng, có ví dụ cấu hình copy-paste được, không lan man, không giọng dịch máy.",
-		QAPrompt:                 "Kiểm tra nghiêm tính chính xác kỹ thuật, cú pháp lệnh/DNS, đối chiếu chặt với nguồn chính thức và chỉ ra cụ thể từng chỗ cần sửa nếu chưa đạt.",
-		RevisionPrompt:           "Thực hiện chính xác mọi yêu cầu chỉnh sửa của biên tập viên. Giữ văn phong tiếng Việt tự nhiên, gọn gàng của Hỏi Đúng Chỗ và giữ nguyên những phần biên tập viên không yêu cầu thay đổi.",
+		ResearchPrompt:           "Ưu tiên tài liệu chính hãng mới nhất (Google Workspace Help, Microsoft Learn, Cloudflare Docs, IETF RFC, Payoneer/Stripe/Etsy Help). Nêu rõ giới hạn kỹ thuật bằng con số cụ thể và khác biệt theo gói dịch vụ.",
+		DraftPrompt:              "Áp dụng skill vietnamizer đã cài (hồ sơ enterprise-technical, card technical-guide): tiếng Việt tự nhiên, trung tính, hướng hành động, không bị động thừa hay dịch sát tiếng Anh; điều kiện trước hành động, mỗi bước một thao tác rõ ràng, có ví dụ cấu hình copy-paste được; giữ nguyên lệnh, nhãn UI, frontmatter và URL.",
+		QAPrompt:                 "Kiểm tra nghiêm tính chính xác kỹ thuật, cú pháp lệnh/DNS, đối chiếu chặt với nguồn chính thức và rà soát lỗi dịch máy/câu gượng theo chuẩn vietnamizer.",
+		RevisionPrompt:           "Áp dụng skill vietnamizer (card technical-guide) và thực hiện chính xác mọi yêu cầu chỉnh sửa của biên tập viên. Giữ nguyên ảnh minh họa (/uploads/...) và những phần biên tập viên không yêu cầu đổi.",
 	}
 }
 
@@ -218,8 +220,11 @@ func (s *Service) runCLISync(
 		modelUsed = strings.TrimSpace(effectiveSpec.DefaultModel)
 	}
 
+	stageCtx, stageCancel := context.WithTimeout(ctx, 6*time.Minute)
+	defer stageCancel()
+
 	args := buildExecArgs(effectiveSpec, cleanPrompt, promptFile, outputFile, modelUsed)
-	cmd := exec.CommandContext(ctx, binPath, args...)
+	cmd := exec.CommandContext(stageCtx, binPath, args...)
 	cmd.Dir = workDir
 	cmd.Env = BuildCLIEnv(absHome, effectiveSpec.SavedEnv)
 	if effectiveSpec.StdinPrompt {
@@ -258,6 +263,9 @@ func (s *Service) runCLISync(
 	if waitErr != nil {
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return "", context.Canceled
+		}
+		if errors.Is(stageCtx.Err(), context.DeadlineExceeded) {
+			return "", errors.New("bước CLI vượt quá thời gian chờ 6 phút (mạng AI có thể bị gián đoạn)")
 		}
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return "", fmt.Errorf("quá thời gian chờ CLI (%s)", s.timeout)
@@ -491,7 +499,12 @@ func (s *Service) executeE2E(
 			}
 		}
 		logSink.WriteString("✓ Đã tạo xong bản nháp tiếng Việt.\n")
-		updateStage("draft", "completed", "Đã tạo bản nháp")
+		if articleID != nil && s.mediaSvc != nil {
+			if _, _, stepsCount, dErr := s.GenerateAndInsertDiagram(ctx, *articleID, createdBy); dErr == nil {
+				logSink.WriteString(fmt.Sprintf("✓ Đã tự động tạo và chèn ảnh sơ đồ hướng dẫn (%d bước).\n", stepsCount))
+			}
+		}
+		updateStage("draft", "completed", "Đã tạo bản nháp & sơ đồ")
 	}
 
 	// Stage 4: QA (and optional auto-revise loop)
@@ -884,6 +897,7 @@ func buildRevisionPrompt(
 
 	b.WriteString("## Yêu cầu chỉnh sửa từ biên tập viên (ƯU TIÊN CAO NHẤT)\n\n")
 	b.WriteString(instruction + "\n\n")
+	b.WriteString("- **Văn phong tiếng Việt:** Áp dụng skill `vietnamizer` (hồ sơ `enterprise-technical` / `technical-guide`) để câu chữ tự nhiên, gọn, hướng hành động, không dịch sát tiếng Anh.\n")
 
 	if allowWebSearch {
 		b.WriteString("- **Tìm kiếm web:** Được phép tra cứu thêm **tài liệu chính thức** nếu yêu cầu sửa cần bổ sung thông tin mới; ghi thêm URL chính thức đó vào bảng `## Claims-to-Sources`.\n\n")
@@ -1082,4 +1096,73 @@ func pendingOrSkipped(enabled bool) string {
 		return "pending"
 	}
 	return "skipped"
+}
+
+// GenerateAndInsertDiagram creates a crisp step-by-step editorial SVG diagram
+// from an article's H2 sections, stores it via media.Service, and inserts or
+// replaces the top diagram image inside articles.body_markdown.
+func (s *Service) GenerateAndInsertDiagram(ctx context.Context, articleID uuid.UUID, uploadedBy pgtype.UUID) (sqlc.MediaAsset, string, int, error) {
+	if s.mediaSvc == nil {
+		return sqlc.MediaAsset{}, "", 0, errors.New("media service chưa được cấu hình")
+	}
+	var title, bodyMD string
+	if err := s.pool.QueryRow(ctx, `SELECT title, body_markdown FROM articles WHERE id = $1`, articleID).Scan(&title, &bodyMD); err != nil {
+		return sqlc.MediaAsset{}, "", 0, fmt.Errorf("không tìm thấy bài viết: %w", err)
+	}
+	steps := media.ExtractArticleSteps(bodyMD)
+	if len(steps) == 0 {
+		return sqlc.MediaAsset{}, "", 0, errors.New("bài viết chưa có các mục tiêu đề ## để tạo sơ đồ các bước")
+	}
+	svgBytes, w, h := media.RenderStepDiagramSVG(title, steps)
+	alt := "Sơ đồ quy trình: " + strings.TrimSpace(title)
+	caption := fmt.Sprintf("Tóm tắt %d bước thực hiện chính trong bài hướng dẫn", len(steps))
+
+	asset, mdSnippet, err := s.mediaSvc.SaveGeneratedSVG(ctx, articleID, alt, caption, svgBytes, w, h, uploadedBy)
+	if err != nil {
+		return sqlc.MediaAsset{}, "", 0, err
+	}
+
+	updatedBody := upsertTopDiagramMarkdown(bodyMD, mdSnippet)
+	if _, err := s.pool.Exec(ctx, `UPDATE articles SET body_markdown = $2, updated_at = NOW() WHERE id = $1`, articleID, updatedBody); err != nil {
+		return sqlc.MediaAsset{}, "", 0, err
+	}
+	return asset, updatedBody, len(steps), nil
+}
+
+func upsertTopDiagramMarkdown(body, snippet string) string {
+	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	filtered := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "![Sơ đồ quy trình:") {
+			continue
+		}
+		filtered = append(filtered, line)
+	}
+	clean := strings.TrimSpace(strings.Join(filtered, "\n"))
+	if clean == "" {
+		return snippet + "\n"
+	}
+	return snippet + "\n\n" + clean
+}
+
+func (s *Service) HandleGenerateArticleDiagram(w http.ResponseWriter, r *http.Request) {
+	articleID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "article id không hợp lệ"})
+		return
+	}
+	var uploadedBy pgtype.UUID
+	if adm, ok := auth.FromContext(r.Context()); ok {
+		uploadedBy = pgtype.UUID{Bytes: adm.ID, Valid: true}
+	}
+	asset, updatedBody, stepsCount, err := s.GenerateAndInsertDiagram(r.Context(), articleID, uploadedBy)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"asset":         asset,
+		"body_markdown": updatedBody,
+		"steps_count":   stepsCount,
+	})
 }

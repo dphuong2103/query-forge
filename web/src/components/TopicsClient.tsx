@@ -129,6 +129,7 @@ export default function TopicsClient({
   const [startingResearch, setStartingResearch] = useState(false);
   const [e2eRun, setE2ERun] = useState<E2ERunRow | null>(null);
   const [startingE2E, setStartingE2E] = useState(false);
+  const [bulkScoring, setBulkScoring] = useState(false);
 
   const filtered = useMemo(() => {
     return data.topics.filter((t) => {
@@ -231,6 +232,49 @@ export default function TopicsClient({
     });
     const d = (await res.json().catch(() => ({}))) as { e2e_run?: E2ERunRow };
     if (d.e2e_run) setE2ERun(d.e2e_run);
+  }
+
+  const unscoredCount = useMemo(
+    () =>
+      data.topics.filter(
+        (t) =>
+          t.status !== "rejected" &&
+          t.status !== "merged" &&
+          (!t.total_score || t.total_score === 0)
+      ).length,
+    [data.topics]
+  );
+
+  async function handleBulkScore(onlyUnscored: boolean) {
+    setError(null);
+    setNotice(null);
+    setBulkScoring(true);
+    try {
+      const res = await fetch("/api/admin/topics/analyze-bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ only_unscored: onlyUnscored }),
+      });
+      const d = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        analyzed?: number;
+        failed?: number;
+        total?: number;
+        budget_stopped?: boolean;
+      };
+      if (!res.ok) {
+        setError(d.error || "Không thể chấm điểm SEO hàng loạt");
+        return;
+      }
+      await refresh();
+      setNotice(
+        `Đã chấm điểm SEO xong ${d.analyzed || 0}/${d.total || 0} chủ đề${
+          d.failed ? ` (${d.failed} lỗi)` : ""
+        }${d.budget_stopped ? " — tạm dừng do chạm hạn mức SERP ngày" : ""}.`
+      );
+    } finally {
+      setBulkScoring(false);
+    }
   }
 
   async function refresh() {
@@ -343,11 +387,33 @@ export default function TopicsClient({
         <h1 className="font-headline text-xl font-semibold">
           Chủ đề &amp; Cơ hội SEO
         </h1>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="px-3 py-1 rounded-full bg-light-admin-surface border border-light-admin-border font-code text-xs tabular-nums">
             ${data.daily_budget.total_spent_usd.toFixed(3)} / $
             {data.daily_budget.total_cap_usd.toFixed(2)} hôm nay
           </div>
+          <button
+            type="button"
+            disabled={bulkScoring}
+            onClick={() => handleBulkScore(unscoredCount > 0)}
+            className="px-3 py-1.5 rounded border border-primary text-primary text-xs font-semibold hover:bg-primary-container disabled:opacity-40"
+          >
+            {bulkScoring
+              ? "Đang chấm điểm..."
+              : unscoredCount > 0
+                ? `Chấm điểm SEO chưa chấm (${unscoredCount})`
+                : "Chấm lại SEO tất cả"}
+          </button>
+          {unscoredCount > 0 && (
+            <button
+              type="button"
+              disabled={bulkScoring}
+              onClick={() => handleBulkScore(false)}
+              className="px-2.5 py-1.5 rounded border border-light-admin-border text-xs font-medium hover:border-primary disabled:opacity-40"
+            >
+              Chấm tất cả
+            </button>
+          )}
           <Link
             href="/admin/sources"
             className="px-3 py-1.5 rounded bg-primary text-on-primary text-xs font-semibold"

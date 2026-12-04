@@ -478,10 +478,82 @@ type QAPayload struct {
 	RevisionRequest string   `json:"revision_request"`
 }
 
+func decodeFlexibleFindings(rawItems []json.RawMessage) []string {
+	out := make([]string, 0, len(rawItems))
+	for _, item := range rawItems {
+		trimmed := strings.TrimSpace(string(item))
+		if trimmed == "" || trimmed == "null" {
+			continue
+		}
+		var s string
+		if err := json.Unmarshal(item, &s); err == nil {
+			if s = strings.TrimSpace(s); s != "" {
+				out = append(out, s)
+			}
+			continue
+		}
+		var obj map[string]any
+		if err := json.Unmarshal(item, &obj); err == nil {
+			pick := func(keys ...string) string {
+				for _, k := range keys {
+					if v, ok := obj[k]; ok && v != nil {
+						if str := strings.TrimSpace(fmt.Sprint(v)); str != "" {
+							return str
+						}
+					}
+				}
+				return ""
+			}
+			severity := pick("severity", "level")
+			kind := pick("type", "category", "section", "field")
+			desc := pick("description", "message", "issue", "finding", "detail", "note", "summary")
+			var prefixParts []string
+			if severity != "" {
+				prefixParts = append(prefixParts, severity)
+			}
+			if kind != "" {
+				prefixParts = append(prefixParts, kind)
+			}
+			switch {
+			case len(prefixParts) > 0 && desc != "":
+				out = append(out, fmt.Sprintf("[%s] %s", strings.Join(prefixParts, " · "), desc))
+			case desc != "":
+				out = append(out, desc)
+			default:
+				out = append(out, trimmed)
+			}
+			continue
+		}
+		out = append(out, trimmed)
+	}
+	return out
+}
+
 func ParseAndValidateQA(jobID, expectedArticleID uuid.UUID, raw string) (QAPayload, error) {
-	var p QAPayload
-	if err := json.Unmarshal([]byte(stripCodeFence(raw)), &p); err != nil {
-		return p, &ValidationError{Errors: []string{"Định dạng JSON không hợp lệ: " + err.Error()}}
+	var wire struct {
+		JobID           string            `json:"job_id"`
+		ArticleID       string            `json:"article_id"`
+		Status          string            `json:"status"`
+		Reason          string            `json:"reason"`
+		SuggestedAction string            `json:"suggested_action"`
+		Passed          bool              `json:"passed"`
+		QualityScore    int               `json:"quality_score"`
+		Findings        []json.RawMessage `json:"findings"`
+		RevisionRequest string            `json:"revision_request"`
+	}
+	if err := json.Unmarshal([]byte(stripCodeFence(raw)), &wire); err != nil {
+		return QAPayload{}, &ValidationError{Errors: []string{"Định dạng JSON không hợp lệ: " + err.Error()}}
+	}
+	p := QAPayload{
+		JobID:           wire.JobID,
+		ArticleID:       wire.ArticleID,
+		Status:          wire.Status,
+		Reason:          wire.Reason,
+		SuggestedAction: wire.SuggestedAction,
+		Passed:          wire.Passed,
+		QualityScore:    wire.QualityScore,
+		Findings:        decodeFlexibleFindings(wire.Findings),
+		RevisionRequest: wire.RevisionRequest,
 	}
 	var errs []string
 	if strings.TrimSpace(p.JobID) != jobID.String() {

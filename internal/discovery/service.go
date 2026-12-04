@@ -781,6 +781,82 @@ func (s *Service) HandleAnalyzeTopic(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"analysis": eval})
 }
 
+func (s *Service) HandleAnalyzeTopicsBulk(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		OnlyUnscored *bool    `json:"only_unscored"`
+		TopicIDs     []string `json:"topic_ids"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}
+	onlyUnscored := true
+	if body.OnlyUnscored != nil {
+		onlyUnscored = *body.OnlyUnscored
+	}
+
+	targetIDs := make([]uuid.UUID, 0)
+	if len(body.TopicIDs) > 0 {
+		for _, raw := range body.TopicIDs {
+			if id, err := uuid.Parse(strings.TrimSpace(raw)); err == nil {
+				targetIDs = append(targetIDs, id)
+			}
+		}
+	} else {
+		siteRow, err := s.queries.GetSiteBySlug(r.Context(), site.DefaultSiteSlug)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "không tải được cấu hình site")
+			return
+		}
+		query := `
+			SELECT t.id FROM topics t
+			WHERE t.site_id = $1 AND t.status NOT IN ('rejected', 'merged')
+		`
+		if onlyUnscored {
+			query += ` AND NOT EXISTS (SELECT 1 FROM seo_analyses sa WHERE sa.topic_id = t.id)`
+		}
+		query += ` ORDER BY t.created_at DESC LIMIT 100`
+		rows, err := s.pool.Query(r.Context(), query, siteRow.ID)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err == nil {
+				targetIDs = append(targetIDs, id)
+			}
+		}
+	}
+
+	analyzed := 0
+	failed := 0
+	budgetStopped := false
+	var errMsgs []string
+	for _, tid := range targetIDs {
+		if _, err := s.AnalyzeTopic(r.Context(), tid); err != nil {
+			failed++
+			if len(errMsgs) < 5 {
+				errMsgs = append(errMsgs, err.Error())
+			}
+			if strings.Contains(strings.ToLower(err.Error()), "budget") {
+				budgetStopped = true
+				break
+			}
+			continue
+		}
+		analyzed++
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"total":          len(targetIDs),
+		"analyzed":       analyzed,
+		"failed":         failed,
+		"budget_stopped": budgetStopped,
+		"errors":         errMsgs,
+	})
+}
+
 func (s *Service) HandleApproveTopic(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {

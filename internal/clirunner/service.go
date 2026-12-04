@@ -25,6 +25,7 @@ import (
 	"github.com/orca/query-forge/internal/auth"
 	"github.com/orca/query-forge/internal/db/sqlc"
 	"github.com/orca/query-forge/internal/handoff"
+	"github.com/orca/query-forge/internal/media"
 )
 
 const (
@@ -67,6 +68,7 @@ type Service struct {
 	pool     *pgxpool.Pool
 	importer HandoffImporter
 	factory  HandoffJobFactory
+	mediaSvc *media.Service
 	authMgr  *AuthManager
 	cliHome  string
 	logger   *slog.Logger
@@ -77,6 +79,10 @@ type Service struct {
 	mu         sync.Mutex
 	activeRuns map[uuid.UUID]context.CancelFunc
 	activeE2E  map[uuid.UUID]context.CancelFunc
+}
+
+func (s *Service) SetMediaService(m *media.Service) {
+	s.mediaSvc = m
 }
 
 func NewService(pool *pgxpool.Pool, importer HandoffImporter, cliHome string, logger *slog.Logger) *Service {

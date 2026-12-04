@@ -274,6 +274,11 @@ func BuildDraftPack(jobID uuid.UUID, systemPrompt string, ctx DraftContext) stri
 		}
 	}
 
+	b.WriteString("\n## Chuẩn tiếng Việt tự nhiên (Vietnamizer · `enterprise-technical` / `technical-guide`)\n")
+	b.WriteString("- Áp dụng bộ quy tắc của skill **vietnamizer** đã cài sẵn (card `technical-guide`): giọng trung tính, chính xác, hướng hành động; điều kiện trước hành động, mỗi bước một thao tác rõ ràng.\n")
+	b.WriteString("- Tránh văn dịch sát kiểu tiếng Anh (bị động thừa, danh hóa nặng, cụm mở đầu kiểu trợ lý AI, gạch ngang/dấu hai chấm lạm dụng giữa câu).\n")
+	b.WriteString("- Giữ nguyên thuật ngữ/lệnh/nhãn UI/tên trường kỹ thuật (`SPF`, `DKIM`, `TXT`, `Etsy Payments`, `Verification Center`...) và không đổi bất kỳ URL/frontmatter/khối mã nào.\n")
+
 	b.WriteString("\n## Checklist tự kiểm trước khi xuất bản nháp\n")
 	b.WriteString("- [ ] Tiếng Việt tự nhiên, không dịch máy, trả lời trực diện ngay trong `direct_answer`.\n")
 	b.WriteString("- [ ] Có mục `scope_limitations` nêu rõ phạm vi và giới hạn (tổng hợp tài liệu chính thức, không thử nghiệm vật lý).\n")

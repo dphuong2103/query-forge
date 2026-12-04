@@ -213,8 +213,9 @@ func findSkillsSourceDir() string {
 	return ""
 }
 
-// SyncInstalledSkills copies repo SKILL.md files into .codex/skills, .claude/skills,
-// and .gemini/skills inside CLI_HOME so all installed AI CLIs discover them automatically.
+// SyncInstalledSkills recursively copies repo skill directories (SKILL.md plus
+// references/, profiles/, LICENSE) into .codex/skills, .claude/skills, and
+// .gemini/skills inside CLI_HOME so all installed AI CLIs discover them automatically.
 func SyncInstalledSkills(absCLIHome string) []InstalledSkillInfo {
 	srcDir := findSkillsSourceDir()
 	if srcDir == "" {
@@ -238,8 +239,8 @@ func SyncInstalledSkills(absCLIHome string) []InstalledSkillInfo {
 		if !e.IsDir() {
 			continue
 		}
-		skillFile := filepath.Join(srcDir, e.Name(), "SKILL.md")
-		data, err := os.ReadFile(skillFile)
+		skillDir := filepath.Join(srcDir, e.Name())
+		data, err := os.ReadFile(filepath.Join(skillDir, "SKILL.md"))
 		if err != nil {
 			continue
 		}
@@ -247,10 +248,8 @@ func SyncInstalledSkills(absCLIHome string) []InstalledSkillInfo {
 		installedTargets := make([]string, 0, len(targetRoots))
 		for _, tr := range targetRoots {
 			destDir := filepath.Join(absCLIHome, tr.rel, e.Name())
-			if err := os.MkdirAll(destDir, 0o700); err == nil {
-				if err := os.WriteFile(filepath.Join(destDir, "SKILL.md"), data, 0o600); err == nil {
-					installedTargets = append(installedTargets, tr.label)
-				}
+			if err := copyDirRecursive(skillDir, destDir); err == nil {
+				installedTargets = append(installedTargets, tr.label)
 			}
 		}
 		skills = append(skills, InstalledSkillInfo{
@@ -262,11 +261,47 @@ func SyncInstalledSkills(absCLIHome string) []InstalledSkillInfo {
 	return skills
 }
 
+func copyDirRecursive(src, dst string) error {
+	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o700)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o600)
+	})
+}
+
 func extractSkillDescription(md string) string {
-	for _, line := range strings.Split(md, "\n") {
+	lines := strings.Split(md, "\n")
+	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(strings.ToLower(trimmed), "description:") {
-			return strings.Trim(strings.TrimSpace(trimmed[len("description:"):]), `"'`)
+			rest := strings.TrimSpace(trimmed[len("description:"):])
+			if rest != "" && rest != "|" && rest != ">" {
+				return strings.Trim(rest, `"'`)
+			}
+			// Multiline YAML block scalar
+			var parts []string
+			for j := i + 1; j < len(lines); j++ {
+				if !strings.HasPrefix(lines[j], " ") && !strings.HasPrefix(lines[j], "\t") {
+					break
+				}
+				if p := strings.TrimSpace(lines[j]); p != "" {
+					parts = append(parts, p)
+				}
+			}
+			return strings.Join(parts, " ")
 		}
 	}
 	return ""

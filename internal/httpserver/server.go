@@ -123,6 +123,7 @@ func NewRouter(deps Dependencies) http.Handler {
 					protected.Post("/sources/{id}/collect", deps.DiscoveryService.HandleTriggerCollect)
 					protected.Post("/sources/manual", deps.DiscoveryService.HandleManualSubmit)
 					protected.Get("/topics", deps.DiscoveryService.HandleListTopics)
+					protected.Post("/topics/analyze-bulk", deps.DiscoveryService.HandleAnalyzeTopicsBulk)
 					protected.Patch("/topics/{id}", deps.DiscoveryService.HandleUpdateTopic)
 					protected.Post("/topics/{id}/analyze", deps.DiscoveryService.HandleAnalyzeTopic)
 					protected.Post("/topics/{id}/approve", deps.DiscoveryService.HandleApproveTopic)
@@ -194,6 +195,7 @@ func NewRouter(deps Dependencies) http.Handler {
 					protected.Get("/e2e-runs/{id}", deps.CLIRunnerService.HandleGetE2ERun)
 					protected.Post("/e2e-runs/{id}/cancel", deps.CLIRunnerService.HandleCancelE2ERun)
 					protected.Post("/articles/{id}/revise-ai", deps.CLIRunnerService.HandleStartArticleRevision)
+					protected.Post("/articles/{id}/generate-diagram", deps.CLIRunnerService.HandleGenerateArticleDiagram)
 					protected.Get("/articles/{id}/cli-runs", deps.CLIRunnerService.HandleListArticleRuns)
 				}
 			})
