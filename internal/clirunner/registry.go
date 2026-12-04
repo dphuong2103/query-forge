@@ -98,8 +98,27 @@ func BuiltinProviders() []ProviderSpec {
 			Notes:           "Hỗ trợ Claude Pro/Max OAuth, Setup Token hoặc ANTHROPIC_API_KEY.",
 		},
 		{
+			ID:              "antigravity",
+			DisplayName:     "Google Antigravity CLI (agy)",
+			BinaryName:      "agy",
+			InstallHint:     "curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- -d /usr/local/bin",
+			IsBuiltin:       true,
+			Enabled:         true,
+			DefaultModel:    "",
+			ModelFlag:       "--model",
+			ExecArgs:        []string{"-p", "{prompt}", "--dangerously-skip-permissions", "--output-format", "json"},
+			LoginArgs:       []string{"--mode", "plan"},
+			StdinPrompt:     false,
+			OutputMode:      "json_field",
+			OutputJSONField: "response",
+			AuthFileRelPath: ".gemini/antigravity-cli/antigravity-oauth-token",
+			TokenEnvKeys:    []string{"GEMINI_API_KEY"},
+			AuthHint:        "Nhấn «Đăng nhập (Device / OAuth)» để lấy link Google OAuth và dán mã xác nhận (không cần SSH), hoặc dán GEMINI_API_KEY từ Google AI Studio (tự bật modelProvider=gemini).",
+			Notes:           "CLI chính thức của Google thay thế Gemini CLI cá nhân; hỗ trợ Gemini 4 và Claude qua tài khoản Antigravity.",
+		},
+		{
 			ID:              "gemini",
-			DisplayName:     "Google Gemini CLI",
+			DisplayName:     "Google Gemini CLI (Legacy · API Key)",
 			BinaryName:      "gemini",
 			InstallHint:     "npm install -g @google/gemini-cli",
 			IsBuiltin:       true,
@@ -107,14 +126,14 @@ func BuiltinProviders() []ProviderSpec {
 			DefaultModel:    "",
 			ModelFlag:       "-m",
 			ExecArgs:        []string{"--skip-trust", "--approval-mode", "yolo", "-p", "", "-o", "json"},
-			LoginArgs:       []string{"--skip-trust"},
+			LoginArgs:       []string{},
 			StdinPrompt:     true,
 			OutputMode:      "json_field",
 			OutputJSONField: "response",
 			AuthFileRelPath: ".gemini/oauth_creds.json",
 			TokenEnvKeys:    []string{"GEMINI_API_KEY", "GOOGLE_API_KEY"},
-			AuthHint:        "Nhấn «Đăng nhập (Device / OAuth)» để mở link Google OAuth rồi dán mã xác nhận (không cần SSH), hoặc dán GEMINI_API_KEY từ Google AI Studio / file ~/.gemini/oauth_creds.json.",
-			Notes:           "Hỗ trợ Google OAuth (tự bật oauth-personal) hoặc GEMINI_API_KEY.",
+			AuthHint:        "Google đã ngừng OAuth cá nhân trên Gemini CLI — hãy dùng «Google Antigravity CLI (agy)» ở trên cho tài khoản Google, hoặc dán GEMINI_API_KEY tại đây.",
+			Notes:           "Chỉ dùng với GEMINI_API_KEY (OAuth cá nhân đã chuyển sang Antigravity CLI).",
 		},
 		{
 			ID:              "opencode",
@@ -189,7 +208,7 @@ func EnsureCLIHome(cliHome string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, sub := range []string{"", ".config", ".codex", ".claude", ".gemini", ".local/share/opencode", ".copilot"} {
+	for _, sub := range []string{"", ".config", ".codex", ".claude", ".gemini", ".gemini/antigravity-cli", ".local/share/opencode", ".copilot"} {
 		p := filepath.Join(abs, sub)
 		if err := os.MkdirAll(p, 0o700); err != nil {
 			return "", fmt.Errorf("create cli home dir %s: %w", p, err)
@@ -232,6 +251,7 @@ func SyncInstalledSkills(absCLIHome string) []InstalledSkillInfo {
 	}{
 		{"codex", ".codex/skills"},
 		{"claude", ".claude/skills"},
+		{"antigravity", ".gemini/antigravity-cli/skills"},
 		{"gemini", ".gemini/skills"},
 	}
 
@@ -447,6 +467,31 @@ func DetectProviderStatus(ctx context.Context, cliHome string, spec ProviderSpec
 	return view
 }
 
+// EnsureAntigravitySettings configures ~/.gemini/antigravity-cli/settings.json:
+// sets modelProvider="gemini" when using a direct GEMINI_API_KEY, or clears it
+// when authenticating via Google Antigravity OAuth.
+func EnsureAntigravitySettings(absHome string, useGeminiAPIKey bool) error {
+	dir := filepath.Join(absHome, ".gemini", "antigravity-cli")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	settingsPath := filepath.Join(dir, "settings.json")
+	cfg := map[string]any{}
+	if existing, err := os.ReadFile(settingsPath); err == nil && len(bytesTrimSpace(existing)) > 0 {
+		_ = json.Unmarshal(existing, &cfg)
+	}
+	if useGeminiAPIKey {
+		cfg["modelProvider"] = "gemini"
+	} else {
+		delete(cfg, "modelProvider")
+	}
+	out, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(settingsPath, append(out, '\n'), 0o600)
+}
+
 // EnsureGeminiOAuthSettings writes ~/.gemini/settings.json with
 // security.auth.selectedType = "oauth-personal" (preserving any existing keys)
 // so Gemini CLI runs headless and PTY OAuth without interactive wizard errors.
@@ -484,12 +529,36 @@ func bytesTrimSpace(b []byte) []byte {
 
 var (
 	geminiModelLineRe = regexp.MustCompile(`^([a-z0-9][a-z0-9._-]+)\s+\(`)
+	agyModelLineRe    = regexp.MustCompile(`^([a-z0-9][a-z0-9._-]+)\t`)
 )
 
 // SuggestedModelsForProvider returns known / CLI-discovered model choices for a provider.
 func SuggestedModelsForProvider(ctx context.Context, binaryPath string, spec ProviderSpec) []string {
 	var models []string
 	switch spec.ID {
+	case "antigravity":
+		if binaryPath != "" {
+			mCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			out, err := exec.CommandContext(mCtx, binaryPath, "models").CombinedOutput()
+			cancel()
+			if err == nil {
+				for _, line := range strings.Split(string(out), "\n") {
+					if m := agyModelLineRe.FindStringSubmatch(strings.TrimSpace(line)); len(m) == 2 {
+						models = append(models, m[1])
+					}
+				}
+			}
+		}
+		if len(models) == 0 {
+			models = []string{
+				"gemini-4-neon-high",
+				"gemini-4-neon-medium",
+				"gemini-4-carbon-high",
+				"gemini-4-hydrogen-high",
+				"claude-opus-5-5-high",
+				"claude-sonnet-5-5-high",
+			}
+		}
 	case "gemini":
 		if binaryPath != "" {
 			mCtx, cancel := context.WithTimeout(ctx, 2*time.Second)

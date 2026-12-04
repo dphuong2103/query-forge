@@ -676,7 +676,7 @@ export default function CLIRunnerClient({
           {skills.length > 0 && (
             <div className="border-t border-light-admin-border pt-2.5 flex flex-col gap-1.5">
               <div className="font-semibold text-[11px] uppercase tracking-wider text-light-admin-on-surface-variant">
-                Skills đã cài &amp; đồng bộ vào Codex / Claude / Gemini (
+                Skills đã cài &amp; đồng bộ vào Codex / Claude / Antigravity / Gemini (
                 {skills.length})
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">

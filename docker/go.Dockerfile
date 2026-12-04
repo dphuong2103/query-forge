@@ -12,14 +12,16 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/api ./c
  && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/handoff ./cmd/handoff
 
 # Debian bookworm-slim + Node 22 provides glibc compatibility for native AI CLI
-# binaries (Codex, Claude Code, Gemini CLI) while staying compact.
+# binaries (Antigravity CLI, Codex, Claude Code) while staying compact.
 FROM node:22-bookworm-slim
 LABEL org.opencontainers.image.source="https://github.com/dphuong2103/query-forge"
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates tzdata git curl bubblewrap \
  && rm -rf /var/lib/apt/lists/* \
- && npm install -g --no-fund --no-audit @openai/codex @anthropic-ai/claude-code @google/gemini-cli \
+ && npm install -g --no-fund --no-audit @openai/codex @anthropic-ai/claude-code \
  && npm cache clean --force \
+ && curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- -d /usr/local/bin \
+ && chmod 755 /usr/local/bin/agy \
  && useradd -m -u 1001 -s /bin/bash appuser \
  && mkdir -p /app/data/uploads /app/data/cli-auth \
  && chown -R appuser:appuser /app

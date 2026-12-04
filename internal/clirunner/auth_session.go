@@ -25,7 +25,7 @@ const (
 
 var (
 	ansiEscapeRe = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]`)
-	urlExtractRe = regexp.MustCompile(`https://[^\s"'<>)\]]+`)
+	urlExtractRe = regexp.MustCompile(`https://[^\s"'<>)\]\x00-\x1f]+`)
 	devCodeRe    = regexp.MustCompile(`\b([A-Z0-9]{4,5}-[A-Z0-9]{4,5})\b`)
 )
 
@@ -87,6 +87,9 @@ func (m *AuthManager) Start(spec ProviderSpec) (AuthSessionView, error) {
 	if spec.ID == "gemini" {
 		_ = EnsureGeminiOAuthSettings(absHome)
 	}
+	if spec.ID == "antigravity" {
+		_ = EnsureAntigravitySettings(absHome, false)
+	}
 
 	m.mu.Lock()
 	// Cancel any previous running auth session for the same provider.
@@ -104,7 +107,15 @@ func (m *AuthManager) Start(spec ProviderSpec) (AuthSessionView, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), authSessionTTL)
 	cmd := exec.CommandContext(ctx, binPath, spec.LoginArgs...)
 	cmd.Dir = absHome
-	cmd.Env = BuildCLIEnv(absHome, spec.SavedEnv)
+	extraEnv := make(map[string]string, len(spec.SavedEnv)+1)
+	for k, v := range spec.SavedEnv {
+		extraEnv[k] = v
+	}
+	if spec.ID == "antigravity" {
+		// Force Antigravity CLI into remote SSH manual URL + auth-code OAuth mode.
+		extraEnv["SSH_CONNECTION"] = "127.0.0.1 1 127.0.0.1 22"
+	}
+	cmd.Env = BuildCLIEnv(absHome, extraEnv)
 
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 30, Cols: 120})
 	if err != nil {
@@ -127,8 +138,11 @@ func (m *AuthManager) Start(spec ProviderSpec) (AuthSessionView, error) {
 	m.mu.Unlock()
 
 	go sess.pump(ctx)
-	if spec.ID == "gemini" && spec.AuthFileRelPath != "" {
+	if (spec.ID == "gemini" || spec.ID == "antigravity") && spec.AuthFileRelPath != "" {
 		go sess.watchAuthFileCompletion(ctx, filepath.Join(absHome, spec.AuthFileRelPath))
+	}
+	if spec.ID == "antigravity" {
+		go sess.autoSelectAntigravityOAuth(ctx)
 	}
 
 	// Give the CLI a tiny moment so initial URL/code output is often ready immediately.
@@ -162,7 +176,7 @@ func (m *AuthManager) SendInput(sessionID, input string) (AuthSessionView, error
 	ptmx := sess.ptmx
 	sess.mu.Unlock()
 
-	payload := strings.TrimRight(input, "\r\n") + "\n"
+	payload := strings.TrimRight(input, "\r\n") + "\r"
 	if _, err := io.WriteString(ptmx, payload); err != nil {
 		return sess.snapshot(), fmt.Errorf("không thể gửi dữ liệu tới CLI: %w", err)
 	}
@@ -250,6 +264,36 @@ func (s *authSession) pump(ctx context.Context) {
 		s.exitCode = -1
 	}
 	s.errMsg = waitErr.Error()
+}
+
+func (s *authSession) autoSelectAntigravityOAuth(ctx context.Context) {
+	// Wait until Antigravity CLI renders its "Select login method" menu, then
+	// send Enter to pick option "1. Google OAuth" so the OAuth URL appears immediately.
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	deadline := time.After(8 * time.Second)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-deadline:
+			return
+		case <-ticker.C:
+			s.mu.Lock()
+			running := s.state == "running"
+			out := s.buf.String()
+			ptmx := s.ptmx
+			s.mu.Unlock()
+			if !running || ptmx == nil {
+				return
+			}
+			if strings.Contains(out, "Select login method") || strings.Contains(out, "Google OAuth") {
+				time.Sleep(200 * time.Millisecond)
+				_, _ = io.WriteString(ptmx, "\r")
+				return
+			}
+		}
+	}
 }
 
 func (s *authSession) watchAuthFileCompletion(ctx context.Context, authFilePath string) {

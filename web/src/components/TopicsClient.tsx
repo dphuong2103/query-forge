@@ -83,10 +83,14 @@ export interface TopicRow {
   missing_data?: string[] | null;
   serp_snapshot_json?: SERPResult[] | null;
   official_source_url?: string | null;
+  is_running?: boolean;
+  e2e_status?: string;
+  e2e_stage?: string;
 }
 
 export interface TopicsPayload {
   topics: TopicRow[];
+  running_count?: number;
   funnel: {
     collected_count: number;
     analyzed_count: number;
@@ -182,10 +186,42 @@ export default function TopicsClient({
     };
   }, []);
 
+  const isTopicRunning = (t: TopicRow) =>
+    Boolean(t.is_running) ||
+    Boolean(e2eRun && e2eRun.topic_id === t.id && e2eRun.status === "running");
+
+  const runningTopicsCount = useMemo(
+    () => data.topics.filter((t) => isTopicRunning(t)).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data.topics, e2eRun]
+  );
+
+  // Auto-refresh topic list every 5s while any topic is actively running AI
+  useEffect(() => {
+    if (runningTopicsCount === 0) return;
+    const timer = setInterval(() => {
+      void refresh();
+    }, 5000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runningTopicsCount]);
+
   const filtered = useMemo(() => {
     return data.topics.filter((t) => {
       if (clusterFilter !== "all" && t.cluster_id !== clusterFilter) return false;
-      if (statusFilter !== "all" && t.status !== statusFilter) return false;
+      if (statusFilter === "running") {
+        if (!isTopicRunning(t)) return false;
+      } else if (statusFilter === "e2e_failed") {
+        if (
+          t.e2e_status !== "failed" &&
+          t.e2e_status !== "needs_attention" &&
+          t.e2e_status !== "canceled"
+        ) {
+          return false;
+        }
+      } else if (statusFilter !== "all" && t.status !== statusFilter) {
+        return false;
+      }
       if (
         search.trim() &&
         !`${t.canonical_query_vi} ${t.original_question}`
@@ -196,7 +232,8 @@ export default function TopicsClient({
       }
       return true;
     });
-  }, [data.topics, clusterFilter, statusFilter, search]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.topics, clusterFilter, statusFilter, search, e2eRun]);
 
   const selected = useMemo(
     () => data.topics.find((t) => t.id === selectedId) || filtered[0] || null,
@@ -272,6 +309,7 @@ export default function TopicsClient({
         return;
       }
       setE2ERun(d.e2e_run);
+      void refresh();
       setNotice(
         "Đã khởi chạy trọn gói AI (Nghiên cứu → Viết bản nháp → QA). Theo dõi tiến trình bên dưới."
       );
@@ -308,6 +346,7 @@ export default function TopicsClient({
         return;
       }
       setE2ERun(d.e2e_run);
+      void refresh();
       setNotice(
         "Đã tiếp tục chạy lại từ bước lỗi (giữ nguyên các bước đã hoàn tất trước đó)."
       );
@@ -323,6 +362,7 @@ export default function TopicsClient({
     });
     const d = (await res.json().catch(() => ({}))) as { e2e_run?: E2ERunRow };
     if (d.e2e_run) setE2ERun(d.e2e_run);
+    void refresh();
   }
 
   const unscoredCount = useMemo(
@@ -553,7 +593,7 @@ export default function TopicsClient({
         )}
 
         {/* Funnel Strip */}
-        <section className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <section className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <div className="bg-light-surface-card border border-light-admin-border rounded-lg px-4 py-2.5 flex items-center justify-between">
             <span className="text-xs text-light-admin-on-surface-variant">Đã thu thập</span>
             <span className="font-code text-base font-semibold tabular-nums">{data.funnel.collected_count}</span>
@@ -562,6 +602,28 @@ export default function TopicsClient({
             <span className="text-xs text-primary font-medium">Đã phân tích SEO</span>
             <span className="font-code text-base font-semibold text-primary tabular-nums">{data.funnel.analyzed_count}</span>
           </div>
+          <button
+            type="button"
+            onClick={() =>
+              setStatusFilter((prev) => (prev === "running" ? "all" : "running"))
+            }
+            className={`text-left bg-light-surface-card rounded-lg px-4 py-2.5 flex items-center justify-between border transition-colors ${
+              statusFilter === "running" || runningTopicsCount > 0
+                ? "border-amber-500 bg-amber-container/40"
+                : "border-light-admin-border hover:border-primary"
+            }`}
+            title="Nhấn để lọc các chủ đề đang chạy AI"
+          >
+            <span className="text-xs font-medium flex items-center gap-1.5 text-on-amber-container">
+              {runningTopicsCount > 0 && (
+                <span className="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+              )}
+              Đang chạy AI
+            </span>
+            <span className="font-code text-base font-semibold tabular-nums text-on-amber-container">
+              {runningTopicsCount}
+            </span>
+          </button>
           <div className="bg-light-surface-card border border-light-admin-border rounded-lg px-4 py-2.5 flex items-center justify-between">
             <span className="text-xs text-light-admin-on-surface-variant">Đã duyệt chủ đề</span>
             <span className="font-code text-base font-semibold text-success tabular-nums">{data.funnel.approved_count}</span>
@@ -602,6 +664,11 @@ export default function TopicsClient({
                   className="rounded border border-light-admin-border bg-light-surface-card px-2 py-1"
                 >
                   <option value="all">Trạng thái: Tất cả</option>
+                  <option value="running">
+                    Đang chạy AI ({runningTopicsCount})
+                  </option>
+                  <option value="e2e_failed">E2E lỗi / Cần xử lý</option>
+                  <option value="collected">Mới thu thập</option>
                   <option value="analyzed">Đã phân tích</option>
                   <option value="approved">Đã duyệt</option>
                   <option value="rejected">Đã loại</option>
@@ -667,7 +734,54 @@ export default function TopicsClient({
                             {row.total_score ?? "—"}
                           </td>
                           <td className="px-2 py-2.5">{row.search_intent}</td>
-                          <td className="px-2 py-2.5">{row.status}</td>
+                          <td className="px-2 py-2.5 whitespace-nowrap">
+                            {isTopicRunning(row) ? (
+                              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-container text-on-amber-container font-semibold text-[11px]">
+                                <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-600 animate-pulse" />
+                                Đang chạy
+                                {(e2eRun?.topic_id === row.id
+                                  ? e2eRun.current_stage
+                                  : row.e2e_stage)
+                                  ? ` (${
+                                      e2eRun?.topic_id === row.id
+                                        ? e2eRun.current_stage
+                                        : row.e2e_stage
+                                    })`
+                                  : ""}
+                              </span>
+                            ) : (
+                              <div className="flex flex-col gap-0.5 items-start">
+                                <span>
+                                  {row.status === "approved"
+                                    ? "Đã duyệt"
+                                    : row.status === "analyzed"
+                                      ? "Đã phân tích"
+                                      : row.status === "collected"
+                                        ? "Mới thu thập"
+                                        : row.status === "rejected"
+                                          ? "Đã loại"
+                                          : row.status === "merged"
+                                            ? "Đã gộp"
+                                            : row.status}
+                                </span>
+                                {row.e2e_status === "failed" && (
+                                  <span className="px-1.5 py-0.5 rounded bg-danger-container text-on-danger-container text-[10px] font-code">
+                                    E2E lỗi ({row.e2e_stage || "?"})
+                                  </span>
+                                )}
+                                {row.e2e_status === "needs_attention" && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-container text-on-amber-container text-[10px] font-code">
+                                    Cần xử lý
+                                  </span>
+                                )}
+                                {row.e2e_status === "completed" && (
+                                  <span className="px-1.5 py-0.5 rounded bg-success-container text-on-success-container text-[10px] font-code">
+                                    Đã viết bài ✓
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </td>
                           <td className="px-3 py-2.5 text-right whitespace-nowrap">
                             <button
                               type="button"

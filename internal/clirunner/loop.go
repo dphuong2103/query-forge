@@ -200,6 +200,10 @@ func (s *Service) runCLISync(
 	if spec.ID == "gemini" && strings.TrimSpace(spec.SavedEnv["GEMINI_API_KEY"]) == "" && strings.TrimSpace(spec.SavedEnv["GOOGLE_API_KEY"]) == "" && strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) == "" {
 		_ = EnsureGeminiOAuthSettings(absHome)
 	}
+	if spec.ID == "antigravity" {
+		useAPIKey := strings.TrimSpace(spec.SavedEnv["GEMINI_API_KEY"]) != ""
+		_ = EnsureAntigravitySettings(absHome, useAPIKey)
+	}
 	workDir, err := os.MkdirTemp("", "qf-cli-loop-*")
 	if err != nil {
 		return "", err

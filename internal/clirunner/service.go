@@ -419,6 +419,13 @@ func (s *Service) SaveCredentials(ctx context.Context, providerID string, envVar
 		}
 	}
 
+	if spec.ID == "antigravity" {
+		if absHome, err := EnsureCLIHome(s.cliHome); err == nil {
+			useAPIKey := strings.TrimSpace(merged["GEMINI_API_KEY"]) != ""
+			_ = EnsureAntigravitySettings(absHome, useAPIKey)
+		}
+	}
+
 	execJSON, _ := json.Marshal(spec.ExecArgs)
 	loginJSON, _ := json.Marshal(spec.LoginArgs)
 	envJSON, _ := json.Marshal(merged)
@@ -458,6 +465,11 @@ func (s *Service) LogoutProvider(ctx context.Context, providerID string) (Provid
 		for _, rel := range []string{".claude/.credentials.json", ".claude/credentials.json", ".claude.json"} {
 			_ = os.Remove(filepath.Join(absHome, rel))
 		}
+	}
+	if err == nil && spec.ID == "antigravity" {
+		_ = os.Remove(filepath.Join(absHome, ".gemini/antigravity-cli/antigravity-oauth-token"))
+		_ = os.RemoveAll(filepath.Join(absHome, ".gemini/antigravity-cli/accounts"))
+		_ = EnsureAntigravitySettings(absHome, false)
 	}
 	_, _ = s.pool.Exec(ctx, `UPDATE cli_providers SET env_vars_json = '{}'::jsonb, updated_at = NOW() WHERE id = $1`, spec.ID)
 
@@ -564,6 +576,10 @@ func (s *Service) executeRun(
 	}
 	if spec.ID == "gemini" && strings.TrimSpace(spec.SavedEnv["GEMINI_API_KEY"]) == "" && strings.TrimSpace(spec.SavedEnv["GOOGLE_API_KEY"]) == "" && strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) == "" {
 		_ = EnsureGeminiOAuthSettings(absHome)
+	}
+	if spec.ID == "antigravity" {
+		useAPIKey := strings.TrimSpace(spec.SavedEnv["GEMINI_API_KEY"]) != ""
+		_ = EnsureAntigravitySettings(absHome, useAPIKey)
 	}
 
 	workDir, err := os.MkdirTemp("", "qf-cli-run-*")

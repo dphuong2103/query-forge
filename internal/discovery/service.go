@@ -654,6 +654,13 @@ func (s *Service) HandleManualSubmit(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type topicWithRuntimeRow struct {
+	sqlc.ListTopicsWithAnalysisRow
+	IsRunning bool   `json:"is_running"`
+	E2EStatus string `json:"e2e_status"`
+	E2EStage  string `json:"e2e_stage"`
+}
+
 func (s *Service) HandleListTopics(w http.ResponseWriter, r *http.Request) {
 	siteRow, err := s.defaultSite(r.Context())
 	if err != nil {
@@ -665,13 +672,69 @@ func (s *Service) HandleListTopics(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "failed to load topics")
 		return
 	}
+
+	type e2eState struct {
+		status string
+		stage  string
+	}
+	e2eByTopic := map[uuid.UUID]e2eState{}
+	activeCLITopic := map[uuid.UUID]bool{}
+
+	if s.pool != nil {
+		if erows, qErr := s.pool.Query(r.Context(), `
+			SELECT DISTINCT ON (topic_id) topic_id, status, current_stage
+			FROM e2e_runs
+			ORDER BY topic_id, created_at DESC
+		`); qErr == nil {
+			defer erows.Close()
+			for erows.Next() {
+				var tid uuid.UUID
+				var st, stage string
+				if erows.Scan(&tid, &st, &stage) == nil {
+					e2eByTopic[tid] = e2eState{status: st, stage: stage}
+				}
+			}
+		}
+		if crows, qErr := s.pool.Query(r.Context(), `
+			SELECT DISTINCT hi.entity_id
+			FROM cli_runs cr
+			JOIN llm_handoff_job_items hi ON hi.handoff_job_id = cr.handoff_job_id
+			WHERE cr.status IN ('queued', 'running', 'importing')
+		`); qErr == nil {
+			defer crows.Close()
+			for crows.Next() {
+				var tid uuid.UUID
+				if crows.Scan(&tid) == nil {
+					activeCLITopic[tid] = true
+				}
+			}
+		}
+	}
+
+	enriched := make([]topicWithRuntimeRow, 0, len(rows))
+	runningCount := 0
+	for _, row := range rows {
+		st := e2eByTopic[row.ID]
+		isRunning := st.status == "running" || activeCLITopic[row.ID]
+		if isRunning {
+			runningCount++
+		}
+		enriched = append(enriched, topicWithRuntimeRow{
+			ListTopicsWithAnalysisRow: row,
+			IsRunning:                 isRunning,
+			E2EStatus:                 st.status,
+			E2EStage:                  st.stage,
+		})
+	}
+
 	funnel, _ := s.queries.CountPipelineFunnel(r.Context(), siteRow.ID)
 	aiSpent, _ := s.queries.SumDailyAPISpend(r.Context(), sqlc.SumDailyAPISpendParams{SiteID: siteRow.ID, Category: "ai"})
 	serpSpent, _ := s.queries.SumDailyAPISpend(r.Context(), sqlc.SumDailyAPISpendParams{SiteID: siteRow.ID, Category: "serp"})
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"topics": rows,
-		"funnel": funnel,
+		"topics":        enriched,
+		"running_count": runningCount,
+		"funnel":        funnel,
 		"daily_budget": map[string]any{
 			"ai_spent_usd":     aiSpent,
 			"ai_cap_usd":       siteRow.DailyAiBudgetUsd,
