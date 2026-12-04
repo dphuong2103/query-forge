@@ -1,0 +1,201 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+
+export interface ResearchReportRow {
+  id: string;
+  topic_id: string;
+  canonical_query_vi: string;
+  cluster_name: string;
+  status: string;
+  summary: string;
+  sources_json: Array<{ url: string; title: string; accessed_at: string; excerpt?: string }>;
+  claims_json: Array<{ claim: string; source_url: string }>;
+  conflicts_json: string[];
+  cost_usd: number;
+  tokens_in: number;
+  tokens_out: number;
+  updated_at: string;
+}
+
+export default function ResearchClient({
+  initialReports,
+}: {
+  initialReports: ResearchReportRow[];
+}) {
+  const [reports] = useState<ResearchReportRow[]>(initialReports);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialReports[0]?.id || null
+  );
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const selected = reports.find((r) => r.id === selectedId) || reports[0] || null;
+
+  async function triggerDraft(topicId: string) {
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/topics/${topicId}/draft`, {
+        method: "POST",
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        mode?: string;
+        handoff_job?: { id: string };
+        article?: { status: string };
+      };
+      if (!res.ok) {
+        setError(data.error || "Không thể tạo bản nháp");
+        return;
+      }
+      if (data.mode === "handoff" && data.handoff_job) {
+        setNotice(
+          `Đã tạo Prompt Pack viết bản nháp (Job ID: ${data.handoff_job.id.slice(0, 8)}). Mở mục Handoff LLM để sao chép/tải .md và dán kết quả.`
+        );
+        return;
+      }
+      setNotice(
+        `Đã tạo bản nháp & chạy QA tự động (trạng thái: ${data.article?.status}). Chuyển sang mục Bài viết & Duyệt để kiểm chứng.`
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <header className="bg-light-surface-card border-b border-light-admin-border px-gutter-lg h-16 flex items-center justify-between">
+        <h1 className="font-headline text-xl font-semibold">
+          Báo cáo nghiên cứu
+        </h1>
+        <span className="text-xs text-light-admin-on-surface-variant">
+          Mỗi luận điểm bắt buộc ánh xạ tới URL tài liệu chính thức đã tải an toàn (chống SSRF)
+        </span>
+      </header>
+
+      <main className="flex-1 p-gutter-lg flex flex-col gap-gutter-md">
+        {notice && (
+          <div className="rounded border border-primary-border bg-primary-container px-4 py-2 text-xs text-on-primary-container flex items-center justify-between gap-2">
+            <span>{notice}</span>
+            <Link href="/admin/handoff" className="font-semibold text-primary hover:underline shrink-0">
+              Mở Handoff LLM →
+            </Link>
+          </div>
+        )}
+        {error && (
+          <div className="rounded border border-danger bg-danger-container px-4 py-2 text-xs text-on-danger-container">
+            {error}
+          </div>
+        )}
+
+        <div className="grid grid-cols-12 gap-gutter-lg items-start">
+          <div className="col-span-12 lg:col-span-5 bg-light-surface-card border border-light-admin-border rounded-lg overflow-hidden">
+            <div className="px-4 py-2.5 bg-light-admin-surface border-b border-light-admin-border text-xs font-semibold">
+              Danh sách báo cáo ({reports.length})
+            </div>
+            {reports.length === 0 ? (
+              <p className="p-6 text-xs text-light-admin-on-surface-variant">
+                Chưa có báo cáo nghiên cứu. Duyệt một chủ đề ở mục Chủ đề &amp; SEO và nhấn &quot;Bắt đầu AI Research&quot;.
+              </p>
+            ) : (
+              <ul className="divide-y divide-light-admin-border">
+                {reports.map((r) => (
+                  <li
+                    key={r.id}
+                    onClick={() => setSelectedId(r.id)}
+                    className={`p-3 cursor-pointer text-xs flex flex-col gap-1 ${
+                      selected?.id === r.id ? "bg-primary-container" : "hover:bg-light-admin-surface"
+                    }`}
+                  >
+                    <div className="font-medium text-light-admin-on-surface">
+                      {r.canonical_query_vi}
+                    </div>
+                    <div className="flex items-center justify-between text-light-admin-on-surface-variant">
+                      <span>{r.cluster_name}</span>
+                      <span className="font-code tabular-nums">
+                        {r.sources_json?.length || 0} nguồn · ${r.cost_usd.toFixed(4)}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <section className="col-span-12 lg:col-span-7 bg-light-surface-card border border-light-admin-border rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+            {!selected ? (
+              <p className="text-xs text-light-admin-on-surface-variant">
+                Chọn một báo cáo bên trái để kiểm tra dẫn chứng nguồn.
+              </p>
+            ) : (
+              <>
+                <div className="flex items-start justify-between gap-4 border-b border-light-admin-border pb-3">
+                  <div>
+                    <h2 className="font-headline text-base font-semibold">
+                      {selected.canonical_query_vi}
+                    </h2>
+                    <p className="text-xs text-light-admin-on-surface-variant mt-1">
+                      {selected.summary}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => triggerDraft(selected.topic_id)}
+                    className="px-3 py-1.5 rounded bg-primary text-on-primary text-xs font-semibold shrink-0 disabled:opacity-50"
+                  >
+                    {busy ? "Đang viết & QA..." : "Tạo bản nháp tiếng Việt"}
+                  </button>
+                </div>
+
+                <div>
+                  <h3 className="text-xs font-semibold mb-2">
+                    Nguồn chính thức đã xác minh ({selected.sources_json?.length || 0})
+                  </h3>
+                  <ul className="flex flex-col gap-2 text-xs">
+                    {(selected.sources_json || []).map((s, idx) => (
+                      <li key={idx} className="border border-light-admin-border rounded p-2.5 bg-light-admin-surface">
+                        <div className="font-medium">{s.title}</div>
+                        <a
+                          href={s.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-code text-[11px] text-primary hover:underline break-all"
+                        >
+                          {s.url}
+                        </a>
+                        <div className="text-[11px] text-light-admin-on-surface-variant mt-1">
+                          Truy cập: {s.accessed_at}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div>
+                  <h3 className="text-xs font-semibold mb-2">
+                    Ánh xạ luận điểm → nguồn (Claim-to-Source)
+                  </h3>
+                  <ul className="flex flex-col gap-1.5 text-xs">
+                    {(selected.claims_json || []).map((c, idx) => (
+                      <li key={idx} className="border-l-2 border-primary pl-2.5 py-0.5">
+                        <div>{c.claim}</div>
+                        <div className="font-code text-[11px] text-primary truncate">
+                          {c.source_url}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+      </main>
+    </>
+  );
+}

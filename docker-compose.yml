@@ -1,0 +1,75 @@
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: query-forge-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-queryforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-queryforge_dev_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-queryforge}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - query-forge-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-queryforge} -d ${POSTGRES_DB:-queryforge}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    profiles: ["prod"]
+    build:
+      context: .
+      dockerfile: docker/go.Dockerfile
+    container_name: query-forge-api
+    restart: unless-stopped
+    command: ["/app/api"]
+    env_file:
+      - .env
+    environment:
+      API_ADDR: 0.0.0.0:8080
+      DATABASE_URL: postgres://${POSTGRES_USER:-queryforge}:${POSTGRES_PASSWORD:-queryforge_dev_change_me}@db:5432/${POSTGRES_DB:-queryforge}?sslmode=disable
+    ports:
+      - "${API_BIND_ADDR:-127.0.0.1:8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    profiles: ["prod"]
+    build:
+      context: .
+      dockerfile: docker/go.Dockerfile
+    container_name: query-forge-worker
+    restart: unless-stopped
+    command: ["/app/worker"]
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-queryforge}:${POSTGRES_PASSWORD:-queryforge_dev_change_me}@db:5432/${POSTGRES_DB:-queryforge}?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    profiles: ["prod"]
+    build:
+      context: ./web
+      dockerfile: ../docker/web.Dockerfile
+      args:
+        INTERNAL_API_URL: http://api:8080
+    container_name: query-forge-web
+    restart: unless-stopped
+    environment:
+      HOSTNAME: 0.0.0.0
+      PORT: 8000
+      INTERNAL_API_URL: http://api:8080
+    ports:
+      - "${WEB_BIND_ADDR:-127.0.0.1:8000}:8000"
+    depends_on:
+      - api
+
+volumes:
+  query-forge-pgdata:
+    name: query-forge-pgdata

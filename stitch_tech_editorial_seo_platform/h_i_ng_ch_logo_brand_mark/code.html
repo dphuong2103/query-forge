@@ -1,0 +1,257 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hỏi Đúng Chỗ — Logo &amp; Brand Mark</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#0F766E',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#F0FDFA',
+        'on-primary-container': '#0F766E',
+        'primary-border': '#99F6E4',
+        'amber': '#D97706',
+        'on-amber': '#1C1917',
+        'amber-container': '#FEF3C7',
+        'on-amber-container': '#92400E',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#166534',
+        'danger': '#B91C1C',
+        'on-danger': '#FFFFFF',
+        'danger-container': '#FEE2E2',
+        'on-danger-container': '#991B1B',
+        'light-surface': '#FAFAF9',
+        'light-surface-card': '#FFFFFF',
+        'light-surface-muted': '#F5F5F4',
+        'light-border': '#E7E5E4',
+        'light-on-surface': '#1C1917',
+        'light-on-surface-variant': '#57534E',
+        'light-admin-surface': '#F8FAFC',
+        'light-admin-border': '#E2E8F0',
+        'light-admin-on-surface': '#0F172A',
+        'light-admin-on-surface-variant': '#475569',
+        'editorial-paper': '#FBFAF7',
+        'editorial-ink': '#141414',
+        'editorial-secondary': '#5C5C5C',
+        'editorial-hairline': '#E6E3DC',
+        'editorial-accent': '#B33A1F',
+        'editorial-code-bg': '#F3F1EC',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Be Vietnam Pro"', 'sans-serif'],
+        'headline': ['"Be Vietnam Pro"', 'sans-serif'],
+        'title': ['"Be Vietnam Pro"', 'sans-serif'],
+        'body': ['"Be Vietnam Pro"', 'sans-serif'],
+        'label': ['"Be Vietnam Pro"', 'sans-serif'],
+        'code': ['"JetBrains Mono"', 'monospace'],
+        'editorial-serif': ['"Newsreader"', 'Georgia', 'serif'],
+        'editorial-sans': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['26px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['17px', { lineHeight: '29px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'code-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'code-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'editorial-hero': ['46px', { lineHeight: '52px', letterSpacing: '-0.02em', fontWeight: '500' }],
+        'editorial-hero-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.015em', fontWeight: '500' }],
+        'editorial-h1': ['44px', { lineHeight: '50px', letterSpacing: '-0.02em', fontWeight: '500' }],
+        'editorial-h1-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.015em', fontWeight: '500' }],
+        'editorial-h2': ['26px', { lineHeight: '32px', letterSpacing: '-0.01em', fontWeight: '500' }],
+        'editorial-h3': ['20px', { lineHeight: '27px', letterSpacing: '-0.005em', fontWeight: '500' }],
+        'editorial-body': ['18px', { lineHeight: '31px', letterSpacing: '0px', fontWeight: '400' }],
+        'editorial-kicker': ['11px', { lineHeight: '16px', letterSpacing: '0.09em', fontWeight: '600' }],
+        'editorial-step-num': ['32px', { lineHeight: '34px', letterSpacing: '-0.02em', fontWeight: '500' }],
+        'editorial-logo-lg': ['72px', { lineHeight: '78px', letterSpacing: '-0.01em', fontWeight: '500' }],
+        'editorial-logo-sm': ['24px', { lineHeight: '28px', letterSpacing: '-0.01em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&amp;display=swap" rel="stylesheet">
+</head>
+<body class="bg-editorial-paper text-editorial-ink font-editorial-sans min-h-[1024px] antialiased" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <main class="max-w-[1440px] mx-auto px-gutter-xl py-section flex flex-col gap-section">
+
+    <!-- Board Header -->
+    <header class="flex items-end justify-between border-b border-editorial-ink pb-gutter-md">
+      <div class="flex flex-col gap-gutter-xs">
+        <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-accent" data-design-text-token="editorial-kicker">Nhận diện thương hiệu chính thức</span>
+        <h1 class="font-editorial-serif text-editorial-h1 text-editorial-ink" data-design-text-token="editorial-h1">Hỏi Đúng Chỗ — Serif Wordmark &amp; Dấu chấm đỏ gạch</h1>
+      </div>
+      <span class="font-code text-code-md text-editorial-secondary" data-design-text-token="code-md">Newsreader 500 · #141414 · #B33A1F</span>
+    </header>
+
+    <!-- 1. Primary Wordmark Large (72px) on Light Background & 2. Reversed on Dark #141414 -->
+    <section class="grid grid-cols-2 border-b border-editorial-hairline pb-section gap-gutter-xl">
+      <div class="flex flex-col justify-between gap-gutter-lg pr-gutter-xl border-r border-editorial-hairline">
+        <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary" data-design-text-token="editorial-kicker">01 · Bản chính trên nền giấy (#FBFAF7)</span>
+        <div class="py-gutter-xl flex items-center">
+          <div class="font-editorial-serif text-editorial-logo-lg text-editorial-ink whitespace-nowrap select-none" data-design-text-token="editorial-logo-lg">Hỏi Đúng Chỗ<span class="inline-block w-2 h-2 rounded-full bg-editorial-accent ml-1 align-baseline"></span></div>
+        </div>
+        <span class="font-code text-code-sm text-editorial-secondary" data-design-text-token="code-sm">72px Newsreader Medium (500) · tracking -0.01em · dot 8px</span>
+      </div>
+
+      <div class="bg-editorial-ink p-gutter-xl flex flex-col justify-between gap-gutter-lg">
+        <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-hairline" data-design-text-token="editorial-kicker">02 · Bản đảo ngược trên nền mực (#141414)</span>
+        <div class="py-gutter-lg flex items-center">
+          <div class="font-editorial-serif text-editorial-logo-lg text-editorial-paper whitespace-nowrap select-none" data-design-text-token="editorial-logo-lg">Hỏi Đúng Chỗ<span class="inline-block w-2 h-2 rounded-full bg-editorial-accent ml-1 align-baseline"></span></div>
+        </div>
+        <span class="font-code text-code-sm text-editorial-hairline" data-design-text-token="code-sm">Chữ #FBFAF7 · Dấu chấm giữ nguyên #B33A1F</span>
+      </div>
+    </section>
+
+    <!-- 3. In Context: Site Header at Real Size (64px bar, wordmark 24px) -->
+    <section class="flex flex-col gap-gutter-md pb-section border-b border-editorial-hairline">
+      <div class="flex items-baseline justify-between">
+        <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary" data-design-text-token="editorial-kicker">03 · Trong ngữ cảnh thanh điều hướng thực tế (cao 64px, chữ 24px)</span>
+        <span class="font-code text-code-sm text-editorial-secondary" data-design-text-token="code-sm">h-16 · 1px hairline</span>
+      </div>
+
+      <div class="h-16 bg-editorial-paper border-y border-editorial-hairline px-gutter-lg flex items-center justify-between gap-gutter-lg">
+        <a href="#" class="shrink-0 whitespace-nowrap font-editorial-serif text-editorial-logo-sm text-editorial-ink" data-design-text-token="editorial-logo-sm">Hỏi Đúng Chỗ<span class="inline-block w-1.5 h-1.5 rounded-full bg-editorial-accent ml-0.5 align-baseline"></span></a>
+
+        <nav aria-label="Điều hướng mẫu" class="flex items-center gap-gutter-md font-editorial-sans text-body-sm text-editorial-secondary whitespace-nowrap">
+          <a href="#" class="hover:text-editorial-ink" data-design-text-token="body-sm">Email &amp; Workspace</a>
+          <span aria-hidden="true">·</span>
+          <a href="#" class="hover:text-editorial-ink" data-design-text-token="body-sm">Bán hàng quốc tế</a>
+          <span aria-hidden="true">·</span>
+          <a href="#" class="hover:text-editorial-ink" data-design-text-token="body-sm">Tự động hoá</a>
+          <span aria-hidden="true">·</span>
+          <a href="#" class="hover:text-editorial-ink" data-design-text-token="body-sm">WordPress &amp; Hosting</a>
+        </nav>
+
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="text-editorial-ink shrink-0"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+      </div>
+    </section>
+
+    <!-- 4. Favicon / App Icon (180px, 32px, 16px) & 5. Weight / Dot Size Comparison -->
+    <section class="grid grid-cols-12 gap-gutter-xl pb-section border-b border-editorial-hairline items-start">
+      <!-- 4. Favicon / App Icon (5 cols) -->
+      <div class="col-span-5 pr-gutter-xl border-r border-editorial-hairline flex flex-col gap-gutter-lg">
+        <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary" data-design-text-token="editorial-kicker">04 · Favicon &amp; Biểu tượng ứng dụng (“h” + chấm đỏ)</span>
+
+        <div class="flex items-end gap-gutter-xl">
+          <!-- 180px -->
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="w-[180px] h-[180px] bg-editorial-paper border border-editorial-hairline flex items-center justify-center">
+              <svg width="140" height="140" viewBox="0 0 140 140" fill="none" aria-label="App icon 180px">
+                <text x="58" y="102" text-anchor="middle" fill="#141414" font-family="Newsreader, Georgia, serif" font-size="108" font-weight="500">h</text>
+                <circle cx="102" cy="95" r="8.5" fill="#B33A1F"></circle>
+              </svg>
+            </div>
+            <span class="font-code text-code-sm text-editorial-secondary" data-design-text-token="code-sm">180px · App Icon</span>
+          </div>
+
+          <!-- 32px -->
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="w-8 h-8 bg-editorial-paper border border-editorial-hairline flex items-center justify-center">
+              <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-label="Favicon 32px">
+                <text x="12" y="24" text-anchor="middle" fill="#141414" font-family="Newsreader, Georgia, serif" font-size="24" font-weight="500">h</text>
+                <circle cx="24" cy="21.5" r="3.2" fill="#B33A1F"></circle>
+              </svg>
+            </div>
+            <span class="font-code text-code-sm text-editorial-secondary" data-design-text-token="code-sm">32px</span>
+          </div>
+
+          <!-- 16px -->
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="w-4 h-4 bg-editorial-paper border border-editorial-hairline flex items-center justify-center">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-label="Favicon 16px">
+                <text x="6" y="12.5" text-anchor="middle" fill="#141414" font-family="Newsreader, Georgia, serif" font-size="13" font-weight="500">h</text>
+                <circle cx="12.2" cy="11.2" r="2.1" fill="#B33A1F"></circle>
+              </svg>
+            </div>
+            <span class="font-code text-code-sm text-editorial-secondary" data-design-text-token="code-sm">16px</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. Small Variants Side by Side (7 cols) -->
+      <div class="col-span-7 flex flex-col gap-gutter-lg">
+        <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary" data-design-text-token="editorial-kicker">05 · So sánh độ đậm chữ &amp; kích thước dấu chấm</span>
+
+        <div class="grid grid-cols-2 gap-x-gutter-xl gap-y-gutter-lg">
+          <div class="pb-gutter-md border-b border-editorial-hairline flex flex-col gap-gutter-xs">
+            <span class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">Medium (500) · Chấm chuẩn (khuyên dùng)</span>
+            <div class="font-editorial-serif text-editorial-h1 text-editorial-ink whitespace-nowrap font-medium" data-design-text-token="editorial-h1">Hỏi Đúng Chỗ<span class="inline-block w-1.5 h-1.5 rounded-full bg-editorial-accent ml-1 align-baseline"></span></div>
+          </div>
+
+          <div class="pb-gutter-md border-b border-editorial-hairline flex flex-col gap-gutter-xs">
+            <span class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">SemiBold (600) · Chấm chuẩn</span>
+            <div class="font-editorial-serif text-editorial-h1 text-editorial-ink whitespace-nowrap font-semibold" data-design-text-token="editorial-h1">Hỏi Đúng Chỗ<span class="inline-block w-1.5 h-1.5 rounded-full bg-editorial-accent ml-1 align-baseline"></span></div>
+          </div>
+
+          <div class="pb-gutter-md border-b border-editorial-hairline flex flex-col gap-gutter-xs">
+            <span class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">Medium (500) · Chấm +20%</span>
+            <div class="font-editorial-serif text-editorial-h1 text-editorial-ink whitespace-nowrap font-medium" data-design-text-token="editorial-h1">Hỏi Đúng Chỗ<span class="inline-block w-2 h-2 rounded-full bg-editorial-accent ml-1 align-baseline"></span></div>
+          </div>
+
+          <div class="pb-gutter-md border-b border-editorial-hairline flex flex-col gap-gutter-xs">
+            <span class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">SemiBold (600) · Chấm +20%</span>
+            <div class="font-editorial-serif text-editorial-h1 text-editorial-ink whitespace-nowrap font-semibold" data-design-text-token="editorial-h1">Hỏi Đúng Chỗ<span class="inline-block w-2 h-2 rounded-full bg-editorial-accent ml-1 align-baseline"></span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Brand Detail: End-of-article marker after body text (Inter 18px) -->
+    <section class="flex flex-col gap-gutter-md max-w-3xl">
+      <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary" data-design-text-token="editorial-kicker">06 · Chi tiết thương hiệu — Dấu kết bài cuối đoạn văn bản (Inter 18px)</span>
+      <p class="font-editorial-sans text-editorial-body text-editorial-ink text-pretty" data-design-text-token="editorial-body">
+        Sau khi hoàn tất cả ba bản ghi SPF, DKIM và DMARC, hãy gửi một thư thử nghiệm tới hộp thư Gmail cá nhân và mở mục “Hiển thị bản gốc” để xác nhận cả ba trạng thái đều đạt PASS. Khi đã ổn định sau hai tuần theo dõi báo cáo, bạn có thể nâng chính sách DMARC lên mức quarantine<span class="inline-block w-2 h-2 rounded-full bg-editorial-accent ml-1.5 align-baseline" aria-label="Kết thúc bài viết"></span>
+      </p>
+    </section>
+
+  </main>
+
+
+
+</body></html>

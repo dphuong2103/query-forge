@@ -1,0 +1,646 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Email gửi từ tên miền riêng bị vào Spam Gmail: cách cấu hình SPF, DKIM và DMARC đúng — Hỏi Đúng Chỗ</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#0F766E',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#F0FDFA',
+        'on-primary-container': '#0F766E',
+        'primary-border': '#99F6E4',
+        'amber': '#D97706',
+        'on-amber': '#1C1917',
+        'amber-container': '#FEF3C7',
+        'on-amber-container': '#92400E',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#166534',
+        'danger': '#B91C1C',
+        'on-danger': '#FFFFFF',
+        'danger-container': '#FEE2E2',
+        'on-danger-container': '#991B1B',
+        'light-surface': '#FAFAF9',
+        'light-surface-card': '#FFFFFF',
+        'light-surface-muted': '#F5F5F4',
+        'light-border': '#E7E5E4',
+        'light-on-surface': '#1C1917',
+        'light-on-surface-variant': '#57534E',
+        'light-admin-surface': '#F8FAFC',
+        'light-admin-border': '#E2E8F0',
+        'light-admin-on-surface': '#0F172A',
+        'light-admin-on-surface-variant': '#475569',
+        'editorial-paper': '#FBFAF7',
+        'editorial-ink': '#141414',
+        'editorial-secondary': '#5C5C5C',
+        'editorial-hairline': '#E6E3DC',
+        'editorial-accent': '#B33A1F',
+        'editorial-code-bg': '#F3F1EC',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Be Vietnam Pro"', 'sans-serif'],
+        'headline': ['"Be Vietnam Pro"', 'sans-serif'],
+        'title': ['"Be Vietnam Pro"', 'sans-serif'],
+        'body': ['"Be Vietnam Pro"', 'sans-serif'],
+        'label': ['"Be Vietnam Pro"', 'sans-serif'],
+        'code': ['"JetBrains Mono"', 'monospace'],
+        'editorial-serif': ['"Newsreader"', 'Georgia', 'serif'],
+        'editorial-sans': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['26px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['17px', { lineHeight: '29px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'code-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'code-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'editorial-hero': ['46px', { lineHeight: '52px', letterSpacing: '-0.02em', fontWeight: '500' }],
+        'editorial-hero-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.015em', fontWeight: '500' }],
+        'editorial-h1': ['44px', { lineHeight: '50px', letterSpacing: '-0.02em', fontWeight: '500' }],
+        'editorial-h1-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.015em', fontWeight: '500' }],
+        'editorial-h2': ['26px', { lineHeight: '32px', letterSpacing: '-0.01em', fontWeight: '500' }],
+        'editorial-h3': ['20px', { lineHeight: '27px', letterSpacing: '-0.005em', fontWeight: '500' }],
+        'editorial-body': ['18px', { lineHeight: '31px', letterSpacing: '0px', fontWeight: '400' }],
+        'editorial-kicker': ['11px', { lineHeight: '16px', letterSpacing: '0.09em', fontWeight: '600' }],
+        'editorial-step-num': ['32px', { lineHeight: '34px', letterSpacing: '-0.02em', fontWeight: '500' }],
+        'editorial-logo-lg': ['72px', { lineHeight: '78px', letterSpacing: '-0.01em', fontWeight: '500' }],
+        'editorial-logo-sm': ['24px', { lineHeight: '28px', letterSpacing: '-0.01em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&amp;display=swap" rel="stylesheet">
+</head>
+<body class="bg-editorial-paper text-editorial-ink font-editorial-sans min-h-[1024px] flex flex-col antialiased" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Shared Header (Desktop) -->
+  <header class="sticky top-0 z-30 bg-editorial-paper border-b border-editorial-hairline">
+    <div class="max-w-[1280px] mx-auto px-gutter-xl h-16 flex items-center justify-between gap-gutter-lg">
+      <div class="flex items-center gap-gutter-xl">
+        <a href="#" class="shrink-0 flex items-baseline">
+          <span class="font-editorial-serif text-editorial-h2 text-editorial-ink tracking-tight" data-design-text-token="editorial-h2">Hỏi Đúng Chỗ<span class="text-editorial-accent">.</span></span>
+        </a>
+
+        <nav aria-label="Điều hướng chính" class="flex items-center gap-gutter-lg">
+          <a href="#" class="font-editorial-sans text-label-lg text-editorial-secondary hover:text-editorial-ink transition-colors duration-state-change whitespace-nowrap" data-design-text-token="label-lg">Mới nhất</a>
+          <button type="button" class="inline-flex items-center gap-gutter-xs font-editorial-sans text-label-lg text-editorial-ink hover:text-editorial-accent whitespace-nowrap" data-design-text-token="label-lg">
+            <span>Chủ đề</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>
+          <a href="#" class="font-editorial-sans text-label-lg text-editorial-secondary hover:text-editorial-ink transition-colors duration-state-change whitespace-nowrap" data-design-text-token="label-lg">Về chúng tôi</a>
+        </nav>
+      </div>
+
+      <div class="w-64 shrink-0">
+        <label class="relative flex items-center border-b border-editorial-hairline focus-within:border-editorial-ink transition-colors duration-state-change">
+          <span class="sr-only">Tìm câu hỏi hoặc hướng dẫn</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="text-editorial-secondary shrink-0"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <input type="search" placeholder="Tìm câu hỏi hoặc hướng dẫn..." class="w-full bg-transparent border-0 pl-gutter-sm pr-0 py-gutter-xs font-editorial-sans text-body-sm text-editorial-ink placeholder:text-editorial-secondary focus:ring-0">
+        </label>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-[1280px] w-full mx-auto px-gutter-xl py-section">
+    <div class="grid grid-cols-12 gap-gutter-xl items-start">
+
+      <!-- Left Spacer (2 cols) -->
+      <div class="col-span-2 hidden lg:block"></div>
+
+      <!-- Center Main Article Column (~680px measure) -->
+      <article class="col-span-12 lg:col-span-7 max-w-[680px] flex flex-col gap-gutter-xl">
+
+        <!-- 1. Breadcrumb -->
+        <nav aria-label="Đường dẫn" class="flex items-center gap-gutter-xs font-editorial-sans text-body-sm text-editorial-secondary">
+          <a href="#" class="hover:text-editorial-ink" data-design-text-token="body-sm">Trang chủ</a>
+          <span>/</span>
+          <a href="#" class="hover:text-editorial-ink" data-design-text-token="body-sm">Email &amp; Workspace</a>
+          <span>/</span>
+          <span class="text-editorial-ink" data-design-text-token="body-sm">Email doanh nghiệp</span>
+        </nav>
+
+        <!-- 2. Article Header & Newspaper Byline -->
+        <header class="flex flex-col gap-gutter-md border-b border-editorial-hairline pb-gutter-lg">
+          <div class="flex flex-wrap items-center gap-gutter-sm font-editorial-sans text-editorial-kicker uppercase text-editorial-accent">
+            <span data-design-text-token="editorial-kicker">Email &amp; Workspace</span>
+            <span class="text-editorial-secondary" aria-hidden="true">·</span>
+            <span class="text-editorial-secondary" data-design-text-token="editorial-kicker">Google Workspace</span>
+            <span class="text-editorial-secondary" aria-hidden="true">·</span>
+            <span class="text-editorial-secondary" data-design-text-token="editorial-kicker">Cloudflare DNS</span>
+          </div>
+
+          <h1 class="font-editorial-serif text-editorial-h1 text-editorial-ink text-balance" data-design-text-token="editorial-h1">
+            Email gửi từ tên miền riêng bị vào Spam Gmail: cách cấu hình SPF, DKIM và DMARC đúng
+          </h1>
+
+          <p class="font-editorial-sans text-editorial-body text-editorial-secondary text-pretty" data-design-text-token="editorial-body">
+            Hướng dẫn từng bước thiết lập 3 bản ghi xác thực email giúp thư gửi từ tên miền công ty vào hộp thư đến thay vì mục Thư rác.
+          </p>
+
+          <div class="flex flex-wrap items-center gap-gutter-sm font-editorial-sans text-body-sm text-editorial-secondary tabular-nums pt-gutter-xs">
+            <span data-design-text-token="body-sm">Cập nhật 12/11/2026 · Người viết: Minh Hoàng · Người duyệt: Lan Anh</span>
+            <span aria-hidden="true">·</span>
+            <a href="#sec-comments" class="text-editorial-accent hover:underline" data-design-text-token="body-sm">Báo lỗi</a>
+          </div>
+        </header>
+
+        <!-- Hero Annotated Screenshot under Byline -->
+        <figure class="flex flex-col gap-gutter-xs">
+          <div class="border border-editorial-hairline bg-light-surface-card overflow-hidden">
+            <div class="px-gutter-md py-gutter-xs border-b border-editorial-hairline bg-editorial-paper flex items-center justify-between">
+              <span class="font-code text-code-sm text-editorial-secondary" data-design-text-token="code-sm">admin.google.com › Ứng dụng › Gmail › Xác thực email</span>
+              <span class="font-code text-code-sm text-editorial-secondary" data-design-text-token="code-sm">Google Admin Console</span>
+            </div>
+            <div class="p-gutter-lg flex flex-col gap-gutter-md">
+              <div class="flex items-center justify-between border-b border-editorial-hairline pb-gutter-sm">
+                <div class="flex items-center gap-gutter-sm">
+                  <span class="font-editorial-sans text-body-md font-semibold text-editorial-ink" data-design-text-token="body-md">Tên miền đã chọn:</span>
+                  <span class="font-code text-code-md bg-editorial-code-bg px-gutter-sm py-0.5 border border-editorial-hairline text-editorial-ink" data-design-text-token="code-md">tenmien.vn</span>
+                </div>
+                <span class="w-6 h-6 rounded-full bg-editorial-accent text-editorial-paper inline-flex items-center justify-center font-editorial-sans text-label-sm font-semibold" data-design-text-token="label-sm">1</span>
+              </div>
+              <div class="grid grid-cols-2 gap-gutter-md">
+                <div class="border border-editorial-hairline p-gutter-sm flex items-center justify-between">
+                  <div class="flex flex-col">
+                    <span class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">Tiền tố bộ chọn DNS</span>
+                    <span class="font-code text-code-md text-editorial-ink" data-design-text-token="code-md">google (2048-bit)</span>
+                  </div>
+                </div>
+                <div class="border border-editorial-hairline p-gutter-sm flex items-center justify-between">
+                  <div class="flex flex-col">
+                    <span class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">Trạng thái DKIM</span>
+                    <span class="font-editorial-sans text-body-sm font-medium text-editorial-ink" data-design-text-token="body-sm">Đang xác thực email</span>
+                  </div>
+                  <span class="w-6 h-6 rounded-full bg-editorial-accent text-editorial-paper inline-flex items-center justify-center font-editorial-sans text-label-sm font-semibold" data-design-text-token="label-sm">2</span>
+                </div>
+              </div>
+              <div class="bg-editorial-code-bg border border-editorial-hairline p-gutter-sm flex items-center justify-between gap-gutter-md">
+                <div class="flex flex-col min-w-0">
+                  <span class="font-code text-code-sm text-editorial-secondary" data-design-text-token="code-sm">Tên máy chủ TXT: google._domainkey</span>
+                  <span class="font-code text-code-sm text-editorial-ink truncate" data-design-text-token="code-sm">v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A...</span>
+                </div>
+                <div class="flex items-center gap-gutter-sm shrink-0">
+                  <span class="px-gutter-sm py-gutter-xs border border-editorial-ink bg-editorial-ink text-editorial-paper font-editorial-sans text-label-sm" data-design-text-token="label-sm">Bắt đầu xác thực</span>
+                  <span class="w-6 h-6 rounded-full bg-editorial-accent text-editorial-paper inline-flex items-center justify-center font-editorial-sans text-label-sm font-semibold" data-design-text-token="label-sm">3</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <figcaption class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">
+            Ảnh chụp màn hình: Google Admin Console, 12/03/2026
+          </figcaption>
+        </figure>
+
+        <!-- 3. "Câu hỏi gốc" (Unboxed, hairline-separated) -->
+        <section aria-label="Câu hỏi gốc" class="border-b border-editorial-hairline pb-gutter-lg flex flex-col gap-gutter-xs">
+          <h2 class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary" data-design-text-token="editorial-kicker">Câu hỏi gốc</h2>
+          <p class="font-editorial-sans text-body-md text-editorial-secondary text-pretty" data-design-text-token="body-md">
+            Vấn đề này thường xuyên được cộng đồng quản trị hệ thống và doanh nghiệp nhỏ hỏi khi mới chuyển sang dùng email tên miền riêng.
+          </p>
+          <span class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">
+            Nguồn câu hỏi: Super User · CC BY-SA
+          </span>
+        </section>
+
+        <!-- 4. "Trả lời nhanh" Callout (Left accent rule only, no rounded tinted panel) -->
+        <section id="sec-tldr" class="border-l-2 border-editorial-accent pl-gutter-lg py-gutter-xs flex flex-col gap-gutter-sm">
+          <h2 class="font-editorial-sans text-editorial-kicker uppercase text-editorial-accent" data-design-text-token="editorial-kicker">Trả lời nhanh</h2>
+          <ul class="flex flex-col gap-gutter-sm list-disc pl-5 font-editorial-sans text-editorial-body text-editorial-ink">
+            <li data-design-text-token="editorial-body">Giữ duy nhất một bản ghi TXT SPF có chứa <code class="font-code text-code-md bg-editorial-code-bg px-1.5 py-0.5 rounded-sm">include:_spf.google.com</code>.</li>
+            <li data-design-text-token="editorial-body">Tạo khóa DKIM 2048-bit trong Admin Console, thêm bản ghi TXT <code class="font-code text-code-md bg-editorial-code-bg px-1.5 py-0.5 rounded-sm">google._domainkey</code> rồi nhấn Bắt đầu xác thực.</li>
+            <li data-design-text-token="editorial-body">Thêm bản ghi <code class="font-code text-code-md bg-editorial-code-bg px-1.5 py-0.5 rounded-sm">_dmarc</code> với <code class="font-code text-code-md bg-editorial-code-bg px-1.5 py-0.5 rounded-sm">p=none</code> để bắt đầu theo dõi, sau đó nâng dần lên <code class="font-code text-code-md bg-editorial-code-bg px-1.5 py-0.5 rounded-sm">quarantine</code>.</li>
+          </ul>
+        </section>
+
+        <!-- Minimal Hairline Flow Diagram -->
+        <figure class="border border-editorial-hairline bg-editorial-paper p-gutter-md flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between gap-gutter-xs">
+            <div class="border border-editorial-ink px-gutter-sm py-gutter-xs text-center flex-1">
+              <span class="font-editorial-sans text-label-sm text-editorial-ink" data-design-text-token="label-sm">Email gửi đi</span>
+            </div>
+            <span class="text-editorial-ink font-editorial-sans text-label-sm" aria-hidden="true">→</span>
+            <div class="border border-editorial-ink px-gutter-sm py-gutter-xs text-center flex-1">
+              <span class="font-editorial-sans text-label-sm font-semibold text-editorial-ink" data-design-text-token="label-sm">SPF</span>
+            </div>
+            <span class="text-editorial-ink font-editorial-sans text-label-sm" aria-hidden="true">→</span>
+            <div class="border border-editorial-ink px-gutter-sm py-gutter-xs text-center flex-1">
+              <span class="font-editorial-sans text-label-sm font-semibold text-editorial-ink" data-design-text-token="label-sm">DKIM</span>
+            </div>
+            <span class="text-editorial-ink font-editorial-sans text-label-sm" aria-hidden="true">→</span>
+            <div class="border-2 border-editorial-accent px-gutter-sm py-gutter-xs text-center flex-1">
+              <span class="font-editorial-sans text-label-sm font-semibold text-editorial-accent" data-design-text-token="label-sm">DMARC</span>
+            </div>
+            <span class="text-editorial-ink font-editorial-sans text-label-sm" aria-hidden="true">→</span>
+            <div class="border border-editorial-ink px-gutter-sm py-gutter-xs text-center flex-1">
+              <span class="font-editorial-sans text-label-sm text-editorial-ink" data-design-text-token="label-sm">Hộp thư đến</span>
+            </div>
+          </div>
+          <figcaption class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">
+            Sơ đồ 1: Chuỗi xác thực email từ máy chủ gửi đến hộp thư đến Gmail (bước DMARC quyết định chính sách xử lý).
+          </figcaption>
+        </figure>
+
+        <!-- 5. Numbered Steps with Large Accent Numerals -->
+        <section id="sec-1" class="flex flex-col gap-gutter-md pt-gutter-md border-t border-editorial-hairline">
+          <div class="flex items-baseline gap-gutter-md">
+            <span class="font-editorial-serif text-editorial-step-num text-editorial-accent tabular-nums shrink-0" data-design-text-token="editorial-step-num">01</span>
+            <h2 class="font-editorial-serif text-editorial-h2 text-editorial-ink" data-design-text-token="editorial-h2">Kiểm tra bản ghi hiện tại</h2>
+          </div>
+          <p class="font-editorial-sans text-editorial-body text-editorial-ink text-pretty" data-design-text-token="editorial-body">
+            Trước khi thêm mới, hãy kiểm tra tên miền đã có bản ghi SPF cũ (từ hosting cPanel hoặc dịch vụ email trước đây) hay chưa. Theo chuẩn RFC 7208, mỗi tên miền chỉ được có một bản ghi SPF; nếu có từ hai bản ghi trở lên, kiểm tra SPF sẽ thất bại (PermError).
+          </p>
+
+          <div class="border-l-2 border-editorial-ink pl-gutter-md py-gutter-xs flex flex-col gap-gutter-xs">
+            <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-ink" data-design-text-token="editorial-kicker">Lưu ý trước khi thực hiện</span>
+            <p class="font-editorial-sans text-body-md text-editorial-secondary text-pretty" data-design-text-token="body-md">
+              Không xóa bản ghi MX hiện tại. Chỉ sửa bản ghi TXT đang chứa <code class="font-code text-code-sm">v=spf1</code>, không tạo thêm bản ghi SPF thứ hai.
+            </p>
+          </div>
+        </section>
+
+        <section id="sec-2" class="flex flex-col gap-gutter-md pt-gutter-md border-t border-editorial-hairline">
+          <div class="flex items-baseline gap-gutter-md">
+            <span class="font-editorial-serif text-editorial-step-num text-editorial-accent tabular-nums shrink-0" data-design-text-token="editorial-step-num">02</span>
+            <h2 class="font-editorial-serif text-editorial-h2 text-editorial-ink" data-design-text-token="editorial-h2">Thêm bản ghi SPF</h2>
+          </div>
+          <p class="font-editorial-sans text-editorial-body text-editorial-ink text-pretty" data-design-text-token="editorial-body">
+            Mở trình quản lý DNS (ví dụ Cloudflare), chọn loại bản ghi <code class="font-code text-code-md bg-editorial-code-bg px-1.5 py-0.5 rounded-sm">TXT</code>, điền Name là <code class="font-code text-code-md bg-editorial-code-bg px-1.5 py-0.5 rounded-sm">@</code> và dán giá trị dưới đây:
+          </p>
+          <div class="bg-editorial-code-bg border border-editorial-hairline rounded-sm overflow-hidden">
+            <div class="px-gutter-md py-gutter-xs border-b border-editorial-hairline flex items-center justify-between">
+              <span class="font-code text-code-sm text-editorial-secondary" data-design-text-token="code-sm">DNS TXT Record — SPF</span>
+              <button type="button" onclick="const btn=this; navigator.clipboard?.writeText(&#39;v=spf1 include:_spf.google.com ~all&#39;); btn.querySelector(&#39;span:last-child&#39;).textContent=&#39;Đã chép&#39;;" class="inline-flex items-center gap-gutter-xs text-editorial-ink hover:text-editorial-accent font-editorial-sans text-label-sm transition-colors duration-state-change">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                <span data-design-text-token="label-sm">Sao chép</span>
+              </button>
+            </div>
+            <pre class="p-gutter-md overflow-x-auto font-code text-code-md text-editorial-ink"><code>v=spf1 include:_spf.google.com ~all</code></pre>
+          </div>
+
+          <!-- Inline Annotated Screenshot: Cloudflare DNS -->
+          <figure class="flex flex-col gap-gutter-xs pt-gutter-xs">
+            <div class="border border-editorial-hairline bg-light-surface-card overflow-hidden">
+              <div class="px-gutter-md py-gutter-xs border-b border-editorial-hairline bg-editorial-paper flex items-center justify-between">
+                <span class="font-code text-code-sm text-editorial-secondary" data-design-text-token="code-sm">dash.cloudflare.com › tenmien.vn › DNS › Records</span>
+                <span class="font-code text-code-sm text-editorial-secondary" data-design-text-token="code-sm">Cloudflare DNS</span>
+              </div>
+              <div class="p-gutter-md grid grid-cols-12 gap-gutter-sm items-end">
+                <div class="col-span-3 flex flex-col gap-gutter-xs">
+                  <div class="flex items-center justify-between">
+                    <span class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">Type</span>
+                    <span class="w-5 h-5 rounded-full bg-editorial-accent text-editorial-paper inline-flex items-center justify-center font-editorial-sans text-label-sm font-semibold" data-design-text-token="label-sm">1</span>
+                  </div>
+                  <div class="border border-editorial-hairline bg-editorial-paper px-gutter-sm py-gutter-xs font-code text-code-sm text-editorial-ink">TXT</div>
+                </div>
+                <div class="col-span-3 flex flex-col gap-gutter-xs">
+                  <div class="flex items-center justify-between">
+                    <span class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">Name</span>
+                    <span class="w-5 h-5 rounded-full bg-editorial-accent text-editorial-paper inline-flex items-center justify-center font-editorial-sans text-label-sm font-semibold" data-design-text-token="label-sm">2</span>
+                  </div>
+                  <div class="border border-editorial-hairline bg-editorial-paper px-gutter-sm py-gutter-xs font-code text-code-sm text-editorial-ink">@</div>
+                </div>
+                <div class="col-span-6 flex flex-col gap-gutter-xs">
+                  <div class="flex items-center justify-between">
+                    <span class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">Content</span>
+                    <span class="w-5 h-5 rounded-full bg-editorial-accent text-editorial-paper inline-flex items-center justify-center font-editorial-sans text-label-sm font-semibold" data-design-text-token="label-sm">3</span>
+                  </div>
+                  <div class="border border-editorial-hairline bg-editorial-code-bg px-gutter-sm py-gutter-xs font-code text-code-sm text-editorial-ink truncate">v=spf1 include:_spf.google.com ~all</div>
+                </div>
+              </div>
+            </div>
+            <figcaption class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">
+              Ảnh chụp màn hình: Cloudflare DNS, 12/03/2026
+            </figcaption>
+          </figure>
+        </section>
+
+        <section id="sec-3" class="flex flex-col gap-gutter-md pt-gutter-md border-t border-editorial-hairline">
+          <div class="flex items-baseline gap-gutter-md">
+            <span class="font-editorial-serif text-editorial-step-num text-editorial-accent tabular-nums shrink-0" data-design-text-token="editorial-step-num">03</span>
+            <h2 class="font-editorial-serif text-editorial-h2 text-editorial-ink" data-design-text-token="editorial-h2">Bật DKIM trong Admin Console</h2>
+          </div>
+          <p class="font-editorial-sans text-editorial-body text-editorial-ink text-pretty" data-design-text-token="editorial-body">
+            Truy cập <code class="font-code text-code-md bg-editorial-code-bg px-2 py-0.5 rounded-sm text-editorial-ink">Admin Console &gt; Ứng dụng &gt; Google Workspace &gt; Gmail &gt; Xác thực email</code>, chọn tên miền, nhấn Tạo bản ghi mới (độ dài khóa 2048-bit), thêm bản ghi TXT vào DNS rồi quay lại nhấn Bắt đầu xác thực. DNS có thể mất đến 48 giờ để cập nhật.
+          </p>
+        </section>
+
+        <section id="sec-4" class="flex flex-col gap-gutter-md pt-gutter-md border-t border-editorial-hairline">
+          <div class="flex items-baseline gap-gutter-md">
+            <span class="font-editorial-serif text-editorial-step-num text-editorial-accent tabular-nums shrink-0" data-design-text-token="editorial-step-num">04</span>
+            <h2 class="font-editorial-serif text-editorial-h2 text-editorial-ink" data-design-text-token="editorial-h2">Thiết lập DMARC</h2>
+          </div>
+          <p class="font-editorial-sans text-editorial-body text-editorial-ink text-pretty" data-design-text-token="editorial-body">
+            Tạo bản ghi TXT với Name là <code class="font-code text-code-md bg-editorial-code-bg px-1.5 py-0.5 rounded-sm">_dmarc</code> và giá trị:
+          </p>
+          <div class="bg-editorial-code-bg border border-editorial-hairline rounded-sm overflow-hidden">
+            <div class="px-gutter-md py-gutter-xs border-b border-editorial-hairline flex items-center justify-between">
+              <span class="font-code text-code-sm text-editorial-secondary" data-design-text-token="code-sm">DNS TXT Record — DMARC</span>
+              <button type="button" onclick="const btn=this; navigator.clipboard?.writeText(&#39;v=DMARC1; p=none; rua=mailto:dmarc@tenmien.vn&#39;); btn.querySelector(&#39;span:last-child&#39;).textContent=&#39;Đã chép&#39;;" class="inline-flex items-center gap-gutter-xs text-editorial-ink hover:text-editorial-accent font-editorial-sans text-label-sm transition-colors duration-state-change">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                <span data-design-text-token="label-sm">Sao chép</span>
+              </button>
+            </div>
+            <pre class="p-gutter-md overflow-x-auto font-code text-code-md text-editorial-ink"><code>v=DMARC1; p=none; rua=mailto:dmarc@tenmien.vn</code></pre>
+          </div>
+          <p class="font-editorial-sans text-body-md text-editorial-secondary text-pretty" data-design-text-token="body-md">
+            Theo dõi báo cáo vài tuần; khi SPF và DKIM đều đạt, nâng lên <code class="font-code text-code-sm">p=quarantine</code>.
+          </p>
+        </section>
+
+        <!-- Công cụ được nhắc đến (Hairline-separated, unboxed) -->
+        <section id="sec-tools" class="pt-gutter-lg border-t border-editorial-hairline flex flex-col gap-gutter-md">
+          <h2 class="font-editorial-serif text-editorial-h2 text-editorial-ink" data-design-text-token="editorial-h2">Công cụ được nhắc đến</h2>
+          <div class="grid grid-cols-2 gap-gutter-lg border-y border-editorial-hairline py-gutter-md">
+            <a href="#" class="group flex flex-col gap-gutter-xs pr-gutter-md border-r border-editorial-hairline">
+              <span class="font-editorial-serif text-editorial-h3 text-editorial-ink group-hover:text-editorial-accent" data-design-text-token="editorial-h3">Google Workspace</span>
+              <span class="font-editorial-sans text-body-sm text-editorial-secondary" data-design-text-token="body-sm">Email doanh nghiệp theo tên miền riêng</span>
+            </a>
+            <a href="#" class="group flex flex-col gap-gutter-xs">
+              <span class="font-editorial-serif text-editorial-h3 text-editorial-ink group-hover:text-editorial-accent" data-design-text-token="editorial-h3">Cloudflare DNS</span>
+              <span class="font-editorial-sans text-body-sm text-editorial-secondary" data-design-text-token="body-sm">Quản lý bản ghi DNS miễn phí</span>
+            </a>
+          </div>
+          <p class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">
+            Một số liên kết là liên kết tiếp thị — chúng tôi có thể nhận hoa hồng, không ảnh hưởng nội dung.
+          </p>
+        </section>
+
+        <!-- Câu hỏi thường gặp (Hairline accordion) -->
+        <section id="sec-faq" class="pt-gutter-lg border-t border-editorial-hairline flex flex-col gap-gutter-sm">
+          <h2 class="font-editorial-serif text-editorial-h2 text-editorial-ink" data-design-text-token="editorial-h2">Câu hỏi thường gặp</h2>
+          <div class="divide-y divide-editorial-hairline border-y border-editorial-hairline">
+            <details class="py-gutter-md" open>
+              <summary class="flex items-center justify-between cursor-pointer list-none font-editorial-serif text-editorial-h3 text-editorial-ink">
+                <span data-design-text-token="editorial-h3">Cấu hình xong mất bao lâu để email hết vào Spam?</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="text-editorial-secondary shrink-0"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </summary>
+              <p class="mt-gutter-sm font-editorial-sans text-body-md text-editorial-secondary" data-design-text-token="body-md">
+                Bản ghi DNS thường cập nhật trong vài phút đến 48 giờ. Sau đó gửi thư thử và kiểm tra tiêu đề email để xác nhận SPF, DKIM, DMARC đều đạt (pass).
+              </p>
+            </details>
+            <details class="py-gutter-md">
+              <summary class="flex items-center justify-between cursor-pointer list-none font-editorial-serif text-editorial-h3 text-editorial-ink">
+                <span data-design-text-token="editorial-h3">Dùng thêm Mailchimp hay Brevo gửi newsletter thì sửa SPF thế nào?</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="text-editorial-secondary shrink-0"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </summary>
+              <p class="mt-gutter-sm font-editorial-sans text-body-md text-editorial-secondary" data-design-text-token="body-md">
+                Gộp thêm cơ chế <code class="font-code text-code-sm">include:</code> của dịch vụ đó vào cùng một bản ghi TXT SPF duy nhất, không tạo dòng TXT thứ hai.
+              </p>
+            </details>
+            <details class="py-gutter-md">
+              <summary class="flex items-center justify-between cursor-pointer list-none font-editorial-serif text-editorial-h3 text-editorial-ink">
+                <span data-design-text-token="editorial-h3">Nên chọn p=none hay p=quarantine cho DMARC?</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="text-editorial-secondary shrink-0"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </summary>
+              <p class="mt-gutter-sm font-editorial-sans text-body-md text-editorial-secondary" data-design-text-token="body-md">
+                Bắt đầu với <code class="font-code text-code-sm">p=none</code> để theo dõi báo cáo vài tuần, sau đó nâng lên <code class="font-code text-code-sm">p=quarantine</code>.
+              </p>
+            </details>
+          </div>
+        </section>
+
+        <!-- Nguồn tham khảo (Footnote style) -->
+        <section id="sec-refs" class="pt-gutter-lg border-t border-editorial-hairline flex flex-col gap-gutter-sm">
+          <h2 class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary" data-design-text-token="editorial-kicker">Nguồn tham khảo</h2>
+          <ol class="flex flex-col gap-gutter-xs font-editorial-sans text-body-sm text-editorial-secondary">
+            <li class="flex items-baseline justify-between gap-gutter-sm">
+              <span data-design-text-token="body-sm"><span class="font-code text-code-sm text-editorial-accent mr-2">[1]</span><a href="#" class="text-editorial-ink hover:text-editorial-accent underline decoration-editorial-hairline underline-offset-4">Google Workspace Admin Help — Thiết lập SPF</a></span>
+              <span class="font-editorial-sans text-label-sm tabular-nums shrink-0" data-design-text-token="label-sm">Truy cập: 12/03/2026</span>
+            </li>
+            <li class="flex items-baseline justify-between gap-gutter-sm">
+              <span data-design-text-token="body-sm"><span class="font-code text-code-sm text-editorial-accent mr-2">[2]</span><a href="#" class="text-editorial-ink hover:text-editorial-accent underline decoration-editorial-hairline underline-offset-4">Google Workspace Admin Help — Bật DKIM cho tên miền</a></span>
+              <span class="font-editorial-sans text-label-sm tabular-nums shrink-0" data-design-text-token="label-sm">Truy cập: 12/03/2026</span>
+            </li>
+            <li class="flex items-baseline justify-between gap-gutter-sm">
+              <span data-design-text-token="body-sm"><span class="font-code text-code-sm text-editorial-accent mr-2">[3]</span><a href="#" class="text-editorial-ink hover:text-editorial-accent underline decoration-editorial-hairline underline-offset-4">Google — Hướng dẫn dành cho người gửi email</a></span>
+              <span class="font-editorial-sans text-label-sm tabular-nums shrink-0" data-design-text-token="label-sm">Truy cập: 12/03/2026</span>
+            </li>
+          </ol>
+        </section>
+
+        <!-- Thảo luận (Reader Comments, after Nguồn tham khảo and before Bài viết liên quan) -->
+        <section id="sec-comments" class="pt-gutter-lg border-t border-editorial-hairline flex flex-col gap-gutter-lg">
+          <div class="flex flex-col gap-gutter-xs">
+            <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-accent" data-design-text-token="editorial-kicker">Thảo luận</span>
+            <h2 class="font-editorial-serif text-editorial-h2 text-editorial-ink" data-design-text-token="editorial-h2">Bạn vẫn gặp lỗi? Hỏi tiếp ở đây</h2>
+            <p class="font-editorial-sans text-body-sm text-editorial-secondary" data-design-text-token="body-sm">
+              Mô tả bạn đã làm đến bước nào và thông báo lỗi hiện ra. Bình luận được duyệt trước khi hiển thị.
+            </p>
+          </div>
+
+          <!-- Comment Form (no login required) -->
+          <form class="flex flex-col gap-gutter-md pb-gutter-lg border-b border-editorial-hairline" onsubmit="return false;">
+            <div class="flex items-center gap-gutter-xs">
+              <button type="button" class="px-gutter-sm py-gutter-xs border border-editorial-ink bg-editorial-ink text-editorial-paper font-editorial-sans text-label-sm" data-design-text-token="label-sm">Hỏi thêm</button>
+              <button type="button" class="px-gutter-sm py-gutter-xs border border-editorial-hairline bg-editorial-paper text-editorial-secondary hover:text-editorial-ink font-editorial-sans text-label-sm" data-design-text-token="label-sm">Báo nội dung sai hoặc đã cũ</button>
+            </div>
+
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="comment-body" class="sr-only">Nội dung câu hỏi hoặc phản hồi</label>
+              <textarea id="comment-body" rows="4" placeholder="Bạn làm đến bước mấy thì gặp lỗi gì?" class="w-full bg-editorial-paper border border-editorial-hairline px-gutter-md py-gutter-sm font-editorial-sans text-body-md text-editorial-ink placeholder:text-editorial-secondary focus:border-editorial-ink focus:ring-0"></textarea>
+            </div>
+
+            <div class="grid grid-cols-2 gap-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <label for="comment-name" class="font-editorial-sans text-label-sm text-editorial-ink" data-design-text-token="label-sm">Tên của bạn</label>
+                <input id="comment-name" type="text" placeholder="Ví dụ: Anh Tuấn" class="w-full bg-editorial-paper border border-editorial-hairline px-gutter-sm py-gutter-xs font-editorial-sans text-body-sm text-editorial-ink placeholder:text-editorial-secondary focus:border-editorial-ink focus:ring-0">
+              </div>
+              <div class="flex flex-col gap-gutter-xs">
+                <label for="comment-email" class="font-editorial-sans text-label-sm text-editorial-ink" data-design-text-token="label-sm">Email (không bắt buộc)</label>
+                <input id="comment-email" type="email" placeholder="email@tenmien.vn" class="w-full bg-editorial-paper border border-editorial-hairline px-gutter-sm py-gutter-xs font-editorial-sans text-body-sm text-editorial-ink placeholder:text-editorial-secondary focus:border-editorial-ink focus:ring-0">
+                <span class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">Chỉ để báo khi có trả lời, không hiển thị</span>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-gutter-md">
+              <button type="submit" class="bg-editorial-accent text-editorial-paper px-gutter-lg py-gutter-sm font-editorial-sans text-label-md hover:opacity-95 transition-opacity duration-state-change" data-design-text-token="label-md">
+                Gửi bình luận
+              </button>
+              <a href="#" class="font-editorial-sans text-label-md text-editorial-secondary hover:text-editorial-ink underline decoration-editorial-hairline underline-offset-4" data-design-text-token="label-md">Quy định bình luận</a>
+            </div>
+          </form>
+
+          <!-- Empty State (hidden when comments exist) -->
+          <p id="comments-empty" class="hidden font-editorial-sans text-body-sm text-editorial-secondary" data-design-text-token="body-sm">
+            Chưa có câu hỏi nào. Nếu hướng dẫn chưa giải quyết được vấn đề của bạn, hãy hỏi ở đây.
+          </p>
+
+          <!-- Comment List (3 sample Vietnamese comments) -->
+          <div class="flex flex-col divide-y divide-editorial-hairline">
+            <!-- Comment 1 + Editorial Reply -->
+            <div class="pb-gutter-lg flex flex-col gap-gutter-md">
+              <div class="flex flex-col gap-gutter-xs">
+                <div class="flex items-baseline justify-between gap-gutter-sm">
+                  <span class="font-editorial-sans text-body-md font-semibold text-editorial-ink" data-design-text-token="body-md">Nguyễn Hoàng Nam</span>
+                  <span class="font-editorial-sans text-label-sm text-editorial-secondary tabular-nums" data-design-text-token="label-sm">10/11/2026</span>
+                </div>
+                <p class="font-editorial-sans text-title-md font-normal text-editorial-ink text-pretty" data-design-text-token="title-md">
+                  Mình làm tới bước 3 trong Google Admin Console nhưng nút “Bắt đầu xác thực” báo lỗi chưa tìm thấy bản ghi TXT dù đã đợi hơn 2 tiếng trên Cloudflare.
+                </p>
+              </div>
+
+              <!-- Indented Reply from Site -->
+              <div class="pl-gutter-lg border-l border-editorial-accent flex flex-col gap-gutter-xs">
+                <div class="flex items-baseline justify-between gap-gutter-sm">
+                  <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-accent" data-design-text-token="editorial-kicker">Hỏi Đúng Chỗ trả lời</span>
+                  <span class="font-editorial-sans text-label-sm text-editorial-secondary tabular-nums" data-design-text-token="label-sm">10/11/2026</span>
+                </div>
+                <p class="font-editorial-sans text-title-md font-normal text-editorial-secondary text-pretty" data-design-text-token="title-md">
+                  Bạn kiểm tra lại ô Name trên Cloudflare: chỉ điền <code class="font-code text-code-sm">google._domainkey</code> chứ không kèm tên miền ở phía sau nếu Cloudflare tự nối sẵn, và tắt biểu tượng đám mây cam (chuyển sang DNS only) nếu có.
+                </p>
+              </div>
+            </div>
+
+            <!-- Comment 2 (Tagged "Đã cập nhật vào bài") -->
+            <div class="py-gutter-lg flex flex-col gap-gutter-xs">
+              <div class="flex items-baseline justify-between gap-gutter-sm">
+                <div class="flex items-baseline gap-gutter-sm">
+                  <span class="font-editorial-sans text-body-md font-semibold text-editorial-ink" data-design-text-token="body-md">Trần Minh Thư</span>
+                  <span class="font-editorial-sans text-label-sm text-editorial-accent" data-design-text-token="label-sm">· Đã cập nhật vào bài</span>
+                </div>
+                <span class="font-editorial-sans text-label-sm text-editorial-secondary tabular-nums" data-design-text-token="label-sm">06/11/2026</span>
+              </div>
+              <p class="font-editorial-sans text-title-md font-normal text-editorial-ink text-pretty" data-design-text-token="title-md">
+                Tên miền bên mình dùng cả Mailchimp nên có sẵn một dòng v=spf1 rồi. Nhờ bài nhắc không tạo dòng TXT thứ hai mà mình gộp chung vào một bản ghi nên đã pass SPF ngay.
+              </p>
+            </div>
+
+            <!-- Comment 3 -->
+            <div class="py-gutter-lg flex flex-col gap-gutter-xs">
+              <div class="flex items-baseline justify-between gap-gutter-sm">
+                <span class="font-editorial-sans text-body-md font-semibold text-editorial-ink" data-design-text-token="body-md">Phạm Quốc Bảo</span>
+                <span class="font-editorial-sans text-label-sm text-editorial-secondary tabular-nums" data-design-text-token="label-sm">02/11/2026</span>
+              </div>
+              <p class="font-editorial-sans text-title-md font-normal text-editorial-ink text-pretty" data-design-text-token="title-md">
+                Cho mình hỏi sau khi đổi DMARC từ p=none sang p=quarantine thì mất khoảng bao lâu để Gmail ngừng gắn cảnh báo thư lạ?
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <a href="#" class="font-editorial-sans text-label-md text-editorial-accent hover:underline" data-design-text-token="label-md">Xem thêm bình luận →</a>
+          </div>
+        </section>
+
+        <!-- Bài viết liên quan (Hairline-separated 3 columns) -->
+        <section class="flex flex-col gap-gutter-md">
+          <h2 class="font-editorial-serif text-editorial-h2 text-editorial-ink" data-design-text-token="editorial-h2">Bài viết liên quan</h2>
+          <div class="grid grid-cols-3 gap-gutter-lg items-start">
+            <a href="#" class="group flex flex-col gap-gutter-xs pt-gutter-sm border-t border-editorial-hairline">
+              <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary" data-design-text-token="editorial-kicker">Email &amp; Workspace</span>
+              <h3 class="font-editorial-serif text-editorial-h3 text-editorial-ink group-hover:text-editorial-accent text-balance" data-design-text-token="editorial-h3">Chuyển email từ cPanel sang Google Workspace không mất thư cũ</h3>
+              <span class="font-editorial-sans text-label-sm text-editorial-secondary tabular-nums" data-design-text-token="label-sm">09/03/2026</span>
+            </a>
+            <a href="#" class="group flex flex-col gap-gutter-xs pt-gutter-sm border-t border-editorial-hairline">
+              <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary" data-design-text-token="editorial-kicker">Email &amp; Workspace</span>
+              <h3 class="font-editorial-serif text-editorial-h3 text-editorial-ink group-hover:text-editorial-accent text-balance" data-design-text-token="editorial-h3">Sửa lỗi 550-5.7.26 Unauthenticated email from domain</h3>
+              <span class="font-editorial-sans text-label-sm text-editorial-secondary tabular-nums" data-design-text-token="label-sm">04/03/2026</span>
+            </a>
+            <a href="#" class="group flex flex-col gap-gutter-xs pt-gutter-sm border-t border-editorial-hairline">
+              <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary" data-design-text-token="editorial-kicker">Email &amp; Workspace</span>
+              <h3 class="font-editorial-serif text-editorial-h3 text-editorial-ink group-hover:text-editorial-accent text-balance" data-design-text-token="editorial-h3">Tạo bí danh email (Alias) miễn phí cho nhân viên trong Admin Console</h3>
+              <span class="font-editorial-sans text-label-sm text-editorial-secondary tabular-nums" data-design-text-token="label-sm">28/02/2026</span>
+            </a>
+          </div>
+        </section>
+
+      </article>
+
+      <!-- 6. Right Sticky Sidebar (Minimalist TOC & Feedback) -->
+      <aside class="col-span-12 lg:col-span-3 sticky top-24 flex flex-col gap-gutter-xl">
+        <nav aria-label="Mục lục bài viết" class="flex flex-col gap-gutter-sm">
+          <h2 class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary" data-design-text-token="editorial-kicker">Mục lục</h2>
+          <ul class="flex flex-col gap-gutter-xs border-l border-editorial-hairline">
+            <li><a href="#sec-tldr" class="block pl-gutter-sm py-gutter-xs border-l-2 border-editorial-accent -ml-px font-editorial-sans text-label-md text-editorial-accent" data-design-text-token="label-md">Trả lời nhanh</a></li>
+            <li><a href="#sec-1" class="block pl-gutter-sm py-gutter-xs font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">1. Kiểm tra bản ghi hiện tại</a></li>
+            <li><a href="#sec-2" class="block pl-gutter-sm py-gutter-xs font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">2. Thêm bản ghi SPF</a></li>
+            <li><a href="#sec-3" class="block pl-gutter-sm py-gutter-xs font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">3. Bật DKIM trong Admin Console</a></li>
+            <li><a href="#sec-4" class="block pl-gutter-sm py-gutter-xs font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">4. Thiết lập DMARC</a></li>
+            <li><a href="#sec-faq" class="block pl-gutter-sm py-gutter-xs font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">Câu hỏi thường gặp</a></li>
+            <li><a href="#sec-refs" class="block pl-gutter-sm py-gutter-xs font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">Nguồn tham khảo</a></li>
+            <li><a href="#sec-comments" class="block pl-gutter-sm py-gutter-xs font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">Thảo luận</a></li>
+          </ul>
+        </nav>
+
+        <div class="pt-gutter-md border-t border-editorial-hairline flex flex-col gap-gutter-sm">
+          <span class="font-editorial-sans text-body-sm text-editorial-ink font-medium" data-design-text-token="body-sm">Bài viết này có hữu ích?</span>
+          <div class="flex items-center gap-gutter-md">
+            <button type="button" onclick="document.getElementById(&#39;fb-thanks&#39;).classList.remove(&#39;hidden&#39;)" class="py-gutter-xs px-gutter-md border border-editorial-hairline hover:border-editorial-ink font-editorial-sans text-label-sm text-editorial-ink transition-colors duration-state-change">
+              <span data-design-text-token="label-sm">Có</span>
+            </button>
+            <button type="button" onclick="document.getElementById(&#39;fb-thanks&#39;).classList.remove(&#39;hidden&#39;)" class="py-gutter-xs px-gutter-md border border-editorial-hairline hover:border-editorial-ink font-editorial-sans text-label-sm text-editorial-ink transition-colors duration-state-change">
+              <span data-design-text-token="label-sm">Không</span>
+            </button>
+          </div>
+          <p id="fb-thanks" class="hidden font-editorial-sans text-label-sm text-editorial-accent" data-design-text-token="label-sm">Cảm ơn phản hồi của bạn!</p>
+        </div>
+      </aside>
+
+    </div>
+  </main>
+
+  <!-- Shared Footer -->
+  <footer class="border-t border-editorial-hairline bg-editorial-paper mt-gutter-xl">
+    <div class="max-w-[1280px] mx-auto px-gutter-xl py-gutter-lg flex flex-wrap items-center justify-between gap-gutter-md">
+      <p class="font-editorial-sans text-body-sm text-editorial-secondary" data-design-text-token="body-sm">
+        © 2026 Hỏi Đúng Chỗ (hoidungcho.com) — Hướng dẫn thực tế có dẫn chứng nguồn chính thức.
+      </p>
+      <nav aria-label="Liên kết chân trang" class="flex flex-wrap items-center gap-gutter-lg">
+        <a href="#" class="font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">Giới thiệu</a>
+        <a href="#" class="font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">Chính sách biên tập</a>
+        <a href="#" class="font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">Công khai liên kết tiếp thị</a>
+        <a href="#" class="font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">Bảo mật</a>
+        <a href="#" class="font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">Liên hệ</a>
+        <a href="#" class="font-editorial-sans text-body-sm text-editorial-accent hover:underline" data-design-text-token="body-sm">RSS</a>
+      </nav>
+    </div>
+  </footer>
+
+
+
+</body></html>

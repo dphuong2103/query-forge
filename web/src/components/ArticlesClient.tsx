@@ -1,0 +1,892 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import SafeMarkdown from "@/components/SafeMarkdown";
+import ArticleMediaPanel from "@/components/ArticleMediaPanel";
+
+export interface InternalLinkSuggestion {
+  title: string;
+  href: string;
+  anchor?: string;
+}
+
+export interface ArticleRow {
+  id: string;
+  cluster_slug: string;
+  cluster_name: string;
+  slug: string;
+  title: string;
+  meta_title: string;
+  meta_description: string;
+  direct_answer: string;
+  scope_limitations: string;
+  body_markdown: string;
+  references_json: Array<{ title: string; url: string; accessed_at: string }>;
+  internal_links_json?: InternalLinkSuggestion[];
+  tags?: string[];
+  status: string;
+  revision_count: number;
+  human_checklist_json: {
+    sources_verified: boolean;
+    no_fake_testing: boolean;
+    natural_vietnamese: boolean;
+    scope_verified: boolean;
+  };
+  reviewer_minutes: number;
+  reviewer_name: string;
+  scheduled_for?: string | null;
+  updated_at: string;
+}
+
+export interface ErrorReportRow {
+  id: string;
+  article_id: string;
+  article_title: string;
+  article_slug: string;
+  cluster_slug: string;
+  reporter_note: string;
+  status: "open" | "resolved";
+  created_at: string;
+}
+
+interface QAReviewRecord {
+  id: string;
+  revision_number: number;
+  passed: boolean;
+  quality_score: number;
+  findings_json: string[];
+  revision_request: string;
+}
+
+interface ArticleVersionRecord {
+  id: string;
+  version_number: number;
+  change_note: string;
+  publisher_name?: string;
+  published_at: string;
+}
+
+function defaultScheduleInput(): string {
+  const d = new Date(Date.now() + 2 * 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export default function ArticlesClient({
+  initialArticles,
+  initialReports = [],
+}: {
+  initialArticles: ArticleRow[];
+  initialReports?: ErrorReportRow[];
+}) {
+  const [articles, setArticles] = useState<ArticleRow[]>(initialArticles);
+  const [reports, setReports] = useState<ErrorReportRow[]>(initialReports);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialArticles[0]?.id || null
+  );
+  const [editorTab, setEditorTab] = useState<"edit" | "preview">("edit");
+  const [qaReviews, setQAReviews] = useState<QAReviewRecord[]>([]);
+  const [versions, setVersions] = useState<ArticleVersionRecord[]>([]);
+  const [title, setTitle] = useState(initialArticles[0]?.title || "");
+  const [slug, setSlug] = useState(initialArticles[0]?.slug || "");
+  const [tagsInput, setTagsInput] = useState(
+    (initialArticles[0]?.tags || []).join(", ")
+  );
+  const [directAnswer, setDirectAnswer] = useState(
+    initialArticles[0]?.direct_answer || ""
+  );
+  const [scopeLimitations, setScopeLimitations] = useState(
+    initialArticles[0]?.scope_limitations || ""
+  );
+  const [bodyMarkdown, setBodyMarkdown] = useState(
+    initialArticles[0]?.body_markdown || ""
+  );
+  const [pendingPasteImage, setPendingPasteImage] = useState<File | null>(null);
+  const markdownTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const insertMarkdownAtCursor = useCallback((snippet: string) => {
+    const el = markdownTextareaRef.current;
+    setBodyMarkdown((prev) => {
+      if (!el) {
+        return prev ? `${prev}\n\n${snippet}\n` : `${snippet}\n`;
+      }
+      const start = el.selectionStart ?? prev.length;
+      const end = el.selectionEnd ?? prev.length;
+      const before = prev.slice(0, start);
+      const after = prev.slice(end);
+      const prefix =
+        before.length > 0 && !before.endsWith("\n\n")
+          ? before.endsWith("\n")
+            ? "\n"
+            : "\n\n"
+          : "";
+      const suffix =
+        after.length > 0 && !after.startsWith("\n\n")
+          ? after.startsWith("\n")
+            ? "\n"
+            : "\n\n"
+          : "\n";
+      const next = `${before}${prefix}${snippet}${suffix}${after}`;
+      const cursorPos =
+        before.length + prefix.length + snippet.length + suffix.length;
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(cursorPos, cursorPos);
+      });
+      return next;
+    });
+  }, []);
+  const [checklist, setChecklist] = useState(
+    initialArticles[0]?.human_checklist_json || {
+      sources_verified: false,
+      no_fake_testing: false,
+      natural_vietnamese: false,
+      scope_verified: false,
+    }
+  );
+  const [reviewerMinutes, setReviewerMinutes] = useState(
+    initialArticles[0]?.reviewer_minutes || 15
+  );
+  const [scheduledFor, setScheduledFor] = useState(defaultScheduleInput());
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const selected = articles.find((a) => a.id === selectedId) || null;
+
+  async function loadDetail(articleId: string) {
+    const res = await fetch(`/api/admin/articles/${articleId}`, {
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const detail = (await res.json()) as {
+        qa_reviews?: QAReviewRecord[];
+        versions?: ArticleVersionRecord[];
+      };
+      setQAReviews(detail.qa_reviews || []);
+      setVersions(detail.versions || []);
+    }
+  }
+
+  useEffect(() => {
+    if (initialArticles[0]?.id) {
+      void loadDetail(initialArticles[0].id);
+    }
+  }, [initialArticles]);
+
+  async function selectArticle(a: ArticleRow) {
+    setSelectedId(a.id);
+    setTitle(a.title);
+    setSlug(a.slug);
+    setTagsInput((a.tags || []).join(", "));
+    setDirectAnswer(a.direct_answer);
+    setScopeLimitations(a.scope_limitations);
+    setBodyMarkdown(a.body_markdown);
+    setChecklist(
+      a.human_checklist_json || {
+        sources_verified: false,
+        no_fake_testing: false,
+        natural_vietnamese: false,
+        scope_verified: false,
+      }
+    );
+    setReviewerMinutes(a.reviewer_minutes || 15);
+    setNotice(null);
+    setError(null);
+    await loadDetail(a.id);
+  }
+
+  async function refreshList() {
+    const res = await fetch("/api/admin/articles", { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as { articles: ArticleRow[] };
+      setArticles(data.articles || []);
+    }
+    if (selectedId) {
+      await loadDetail(selectedId);
+    }
+  }
+
+  async function refreshReports() {
+    const res = await fetch("/api/admin/error-reports", { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as { reports: ErrorReportRow[] };
+      setReports(data.reports || []);
+    }
+  }
+
+  async function saveDraft() {
+    if (!selected) return;
+    setError(null);
+    setNotice(null);
+    const parsedTags = tagsInput
+      .split(",")
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
+    const res = await fetch(`/api/admin/articles/${selected.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        slug,
+        title,
+        direct_answer: directAnswer,
+        scope_limitations: scopeLimitations,
+        body_markdown: bodyMarkdown,
+        tags: parsedTags,
+      }),
+    });
+    if (!res.ok) {
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      setError(d.error || "Lưu bài viết thất bại");
+      return;
+    }
+    await fetch(`/api/admin/articles/${selected.id}/qa`, { method: "POST" });
+    await refreshList();
+    setNotice("Đã lưu nội dung, thẻ bài viết và chạy lại kiểm tra QA định lượng.");
+  }
+
+  async function approveArticle() {
+    if (!selected) return;
+    setError(null);
+    setNotice(null);
+    const res = await fetch(`/api/admin/articles/${selected.id}/approve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        checklist,
+        reviewer_minutes: Number(reviewerMinutes) || 0,
+      }),
+    });
+    const d = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      setError(d.error || "Không thể duyệt bài");
+      return;
+    }
+    await refreshList();
+    setNotice(
+      "Bài viết đã được kiểm duyệt và chuyển sang trạng thái ready_to_publish."
+    );
+  }
+
+  async function scheduleArticle() {
+    if (!selected || !scheduledFor) return;
+    setError(null);
+    setNotice(null);
+    const iso = new Date(scheduledFor).toISOString();
+    const res = await fetch(`/api/admin/articles/${selected.id}/schedule`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scheduled_for: iso }),
+    });
+    const d = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      setError(d.error || "Không thể hẹn giờ xuất bản");
+      return;
+    }
+    await refreshList();
+    setNotice(
+      `Đã hẹn giờ xuất bản lúc ${new Date(iso).toLocaleString("vi-VN")}. Worker sẽ tự động đăng khi đến giờ.`
+    );
+  }
+
+  async function updateReportStatus(id: string, status: "open" | "resolved") {
+    setError(null);
+    const res = await fetch(`/api/admin/error-reports/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    if (!res.ok) {
+      setError("Không thể cập nhật trạng thái báo lỗi");
+      return;
+    }
+    await refreshReports();
+  }
+
+  const allChecked =
+    checklist.sources_verified &&
+    checklist.no_fake_testing &&
+    checklist.natural_vietnamese &&
+    checklist.scope_verified;
+
+  const openReportCount = reports.filter((r) => r.status === "open").length;
+  const internalLinks = Array.isArray(selected?.internal_links_json)
+    ? selected.internal_links_json
+    : [];
+
+  return (
+    <>
+      <header className="bg-light-surface-card border-b border-light-admin-border px-gutter-lg h-16 flex items-center justify-between">
+        <h1 className="font-headline text-xl font-semibold">
+          Bài viết &amp; Kiểm duyệt biên tập
+        </h1>
+        <span className="text-xs text-light-admin-on-surface-variant">
+          Bắt buộc xác nhận đủ 4 tiêu chí kiểm chứng thực tế trước khi mở khóa Xuất bản
+        </span>
+      </header>
+
+      <main className="flex-1 p-gutter-lg flex flex-col gap-gutter-lg">
+        {notice && (
+          <div className="rounded border border-primary-border bg-primary-container px-4 py-2 text-xs text-on-primary-container">
+            {notice}
+          </div>
+        )}
+        {error && (
+          <div className="rounded border border-danger bg-danger-container px-4 py-2 text-xs text-on-danger-container">
+            {error}
+          </div>
+        )}
+
+        <div className="grid grid-cols-12 gap-gutter-lg items-start">
+          {/* Article Queue (3 cols) */}
+          <div className="col-span-12 lg:col-span-3 bg-light-surface-card border border-light-admin-border rounded-lg overflow-hidden">
+            <div className="px-3 py-2 bg-light-admin-surface border-b border-light-admin-border text-xs font-semibold">
+              Hàng chờ bài viết ({articles.length})
+            </div>
+            {articles.length === 0 ? (
+              <p className="p-4 text-xs text-light-admin-on-surface-variant">
+                Chưa có bản nháp. Tạo bản nháp từ mục Báo cáo nghiên cứu.
+              </p>
+            ) : (
+              <ul className="divide-y divide-light-admin-border">
+                {articles.map((a) => (
+                  <li
+                    key={a.id}
+                    onClick={() => selectArticle(a)}
+                    className={`p-3 cursor-pointer text-xs flex flex-col gap-1 ${
+                      selected?.id === a.id
+                        ? "bg-primary-container"
+                        : "hover:bg-light-admin-surface"
+                    }`}
+                  >
+                    <span className="font-medium line-clamp-2">{a.title}</span>
+                    <div className="flex items-center justify-between text-[11px] text-light-admin-on-surface-variant">
+                      <span>{a.cluster_name}</span>
+                      <span className="font-code">{a.status}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {/* Editor / Preview Pane (5 cols) */}
+          <section className="col-span-12 lg:col-span-5 bg-light-surface-card border border-light-admin-border rounded-lg p-gutter-md flex flex-col gap-3">
+            {!selected ? (
+              <p className="text-xs text-light-admin-on-surface-variant">
+                Chọn bài viết để biên tập.
+              </p>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2 border-b border-light-admin-border pb-2">
+                  <div className="inline-flex rounded border border-light-admin-border bg-light-admin-surface p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setEditorTab("edit")}
+                      className={`px-2.5 py-1 rounded font-medium ${
+                        editorTab === "edit"
+                          ? "bg-primary text-on-primary"
+                          : "text-light-admin-on-surface-variant"
+                      }`}
+                    >
+                      Chỉnh sửa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditorTab("preview")}
+                      className={`px-2.5 py-1 rounded font-medium ${
+                        editorTab === "preview"
+                          ? "bg-primary text-on-primary"
+                          : "text-light-admin-on-surface-variant"
+                      }`}
+                    >
+                      Xem trước
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setError(null);
+                        setNotice(null);
+                        const r = await fetch("/api/admin/handoff/jobs", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            step: "qa",
+                            entity_ids: [selected.id],
+                          }),
+                        });
+                        const d = (await r.json().catch(() => ({}))) as {
+                          error?: string;
+                          job?: { id: string };
+                        };
+                        if (!r.ok || !d.job) {
+                          setError(d.error || "Không thể tạo QA Handoff Pack");
+                          return;
+                        }
+                        setNotice(
+                          `Đã tạo Prompt Pack QA (Job ID: ${d.job.id.slice(0, 8)}). Mở mục Handoff LLM để copy/tải .md và dán kết quả QA.`
+                        );
+                      }}
+                      className="px-2.5 py-1 rounded border border-light-admin-border hover:border-primary text-xs font-medium"
+                    >
+                      Tạo QA Handoff
+                    </button>
+                    <button
+                      type="button"
+                      onClick={saveDraft}
+                      className="px-3 py-1 rounded border border-primary text-primary text-xs font-medium"
+                    >
+                      Lưu &amp; chạy QA
+                    </button>
+                  </div>
+                </div>
+
+                {editorTab === "edit" ? (
+                  <>
+                    <label className="flex flex-col gap-1 text-xs">
+                      <span className="font-medium">Tiêu đề SEO</span>
+                      <input
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        className="rounded border border-light-admin-border px-2.5 py-1.5 text-xs"
+                      />
+                    </label>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <label className="flex flex-col gap-1 text-xs">
+                        <span className="font-medium">Slug</span>
+                        <input
+                          value={slug}
+                          onChange={(e) => setSlug(e.target.value)}
+                          className="rounded border border-light-admin-border px-2.5 py-1.5 font-code text-xs"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1 text-xs">
+                        <span className="font-medium">
+                          Thẻ (phân tách dấu phẩy)
+                        </span>
+                        <input
+                          value={tagsInput}
+                          onChange={(e) => setTagsInput(e.target.value)}
+                          placeholder="spf, dkim, google-workspace"
+                          className="rounded border border-light-admin-border px-2.5 py-1.5 font-code text-xs"
+                        />
+                      </label>
+                    </div>
+
+                    <label className="flex flex-col gap-1 text-xs">
+                      <span className="font-medium">
+                        Trả lời nhanh (150 từ đầu)
+                      </span>
+                      <textarea
+                        rows={3}
+                        value={directAnswer}
+                        onChange={(e) => setDirectAnswer(e.target.value)}
+                        className="rounded border border-light-admin-border px-2.5 py-1.5 text-xs"
+                      />
+                    </label>
+
+                    <label className="flex flex-col gap-1 text-xs">
+                      <span className="font-medium">
+                        Phạm vi &amp; Giới hạn (Bắt buộc)
+                      </span>
+                      <textarea
+                        rows={2}
+                        value={scopeLimitations}
+                        onChange={(e) => setScopeLimitations(e.target.value)}
+                        className="rounded border border-light-admin-border px-2.5 py-1.5 text-xs"
+                      />
+                    </label>
+
+                    <ArticleMediaPanel
+                      articleId={selected.id}
+                      onInsertMarkdown={insertMarkdownAtCursor}
+                      pendingFile={pendingPasteImage}
+                      onPendingFileHandled={() => setPendingPasteImage(null)}
+                    />
+
+                    <label className="flex flex-col gap-1 text-xs">
+                      <span className="font-medium">
+                        Nội dung Markdown (hỗ trợ dán ảnh Ctrl+V / Cmd+V tại vị trí con trỏ)
+                      </span>
+                      <textarea
+                        ref={markdownTextareaRef}
+                        rows={14}
+                        value={bodyMarkdown}
+                        onChange={(e) => setBodyMarkdown(e.target.value)}
+                        onPaste={(e) => {
+                          const items = e.clipboardData?.items;
+                          if (!items) return;
+                          for (const item of Array.from(items)) {
+                            if (item.type.startsWith("image/")) {
+                              const file = item.getAsFile();
+                              if (file) {
+                                e.preventDefault();
+                                setPendingPasteImage(file);
+                                break;
+                              }
+                            }
+                          }
+                        }}
+                        className="rounded border border-light-admin-border px-2.5 py-1.5 font-code text-xs"
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <div className="flex flex-col gap-4 max-h-[680px] overflow-y-auto pr-1">
+                    <div className="border-b border-light-border pb-3 flex flex-col gap-1.5">
+                      <span className="w-fit px-2 py-0.5 rounded-full bg-primary-container text-on-primary-container text-[11px] font-medium">
+                        {selected.cluster_name}
+                      </span>
+                      <h2 className="font-display text-2xl font-bold text-light-on-surface">
+                        {title}
+                      </h2>
+                      <div className="flex flex-wrap gap-1.5">
+                        {tagsInput
+                          .split(",")
+                          .map((t) => t.trim())
+                          .filter(Boolean)
+                          .map((tag) => (
+                            <span
+                              key={tag}
+                              className="px-2 py-0.5 rounded-full bg-light-surface-muted border border-light-border font-code text-[11px]"
+                            >
+                              #{tag}
+                            </span>
+                          ))}
+                      </div>
+                    </div>
+
+                    <div className="bg-primary-container border border-primary-border rounded-lg p-3 text-xs">
+                      <strong className="block mb-1">Trả lời nhanh</strong>
+                      <p>{directAnswer}</p>
+                    </div>
+
+                    <div className="bg-light-admin-surface border border-light-admin-border rounded p-2.5 text-xs text-light-admin-on-surface-variant">
+                      <strong className="block uppercase text-[11px] mb-0.5">
+                        Phạm vi &amp; Giới hạn
+                      </strong>
+                      {scopeLimitations}
+                    </div>
+
+                    <SafeMarkdown markdown={bodyMarkdown} />
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+
+          {/* Right Pane: Citations, Internal Links, QA, Checklist, Schedule & Versions (4 cols) */}
+          <aside className="col-span-12 lg:col-span-4 bg-light-surface-card border border-light-admin-border rounded-lg p-gutter-md flex flex-col gap-4">
+            {selected && (
+              <>
+                <div className="flex flex-col gap-1.5 border-b border-light-admin-border pb-3">
+                  <div className="text-xs font-semibold">
+                    Nguồn tham khảo trích dẫn
+                  </div>
+                  {(selected.references_json || []).map((ref, i) => (
+                    <a
+                      key={i}
+                      href={ref.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-code text-[11px] text-primary hover:underline break-all"
+                    >
+                      {ref.title} — {ref.url}
+                    </a>
+                  ))}
+                </div>
+
+                {internalLinks.length > 0 && (
+                  <div className="flex flex-col gap-1.5 border-b border-light-admin-border pb-3 text-xs">
+                    <div className="font-semibold">
+                      Gợi ý liên kết nội bộ (cùng cụm)
+                    </div>
+                    <ul className="flex flex-col gap-1">
+                      {internalLinks.map((lnk, i) => (
+                        <li
+                          key={i}
+                          className="flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <span className="truncate">{lnk.title}</span>
+                          <code className="font-code text-primary shrink-0">
+                            {lnk.href}
+                          </code>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {qaReviews.length > 0 && (
+                  <div className="flex flex-col gap-1.5 border-b border-light-admin-border pb-3 text-xs">
+                    <div className="font-semibold">
+                      Kết quả QA tự động (Lần sửa #{qaReviews[0].revision_number}{" "}
+                      · {qaReviews[0].quality_score}/100)
+                    </div>
+                    {qaReviews[0].passed ? (
+                      <span className="text-success font-medium">
+                        Đạt toàn bộ kiểm tra định lượng (URL, trích dẫn, cấu
+                        trúc, chống bịa đặt).
+                      </span>
+                    ) : (
+                      <ul className="list-disc pl-4 text-danger">
+                        {(qaReviews[0].findings_json || []).map((f, i) => (
+                          <li key={i}>{f}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-2 text-xs">
+                  <div className="font-semibold">
+                    Checklist kiểm chứng biên tập (Bắt buộc)
+                  </div>
+                  {(
+                    [
+                      [
+                        "sources_verified",
+                        "Đã đối chiếu các bước kỹ thuật trực tiếp với tài liệu chính thức",
+                      ],
+                      [
+                        "no_fake_testing",
+                        "Không có tuyên bố bịa đặt trải nghiệm thử nghiệm sản phẩm vật lý",
+                      ],
+                      [
+                        "natural_vietnamese",
+                        "Tiếng Việt tự nhiên, không văn phong dịch máy hoặc lan man",
+                      ],
+                      [
+                        "scope_verified",
+                        "Đã kiểm tra rõ Phạm vi & Giới hạn và công khai liên kết tiếp thị",
+                      ],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label
+                      key={key}
+                      className="flex items-start gap-2 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checklist[key]}
+                        onChange={(e) =>
+                          setChecklist((prev) => ({
+                            ...prev,
+                            [key]: e.target.checked,
+                          }))
+                        }
+                        className="mt-0.5 rounded border-light-admin-border text-primary"
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+
+                  <label className="flex items-center justify-between gap-2 mt-2">
+                    <span className="text-light-admin-on-surface-variant">
+                      Thời gian review (phút):
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={180}
+                      value={reviewerMinutes}
+                      onChange={(e) =>
+                        setReviewerMinutes(Number(e.target.value))
+                      }
+                      className="w-20 rounded border border-light-admin-border px-2 py-1 font-code text-xs text-right"
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    disabled={!allChecked}
+                    onClick={approveArticle}
+                    className="w-full mt-2 py-2 rounded bg-primary text-on-primary font-semibold disabled:opacity-40"
+                  >
+                    Xác nhận duyệt (Sẵn sàng xuất bản)
+                  </button>
+
+                  {(selected.status === "ready_to_publish" ||
+                    selected.status === "scheduled" ||
+                    selected.status === "published") && (
+                    <div className="flex flex-col gap-2 mt-2 border-t border-light-admin-border pt-3">
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setError(null);
+                            setNotice(null);
+                            const r = await fetch(
+                              `/api/admin/articles/${selected.id}/publish`,
+                              {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  idempotency_key: `ui-pub-${selected.id}-${Date.now()}`,
+                                }),
+                              }
+                            );
+                            const d = (await r.json().catch(() => ({}))) as {
+                              error?: string;
+                            };
+                            if (!r.ok) {
+                              setError(d.error || "Không thể xuất bản");
+                              return;
+                            }
+                            await refreshList();
+                            setNotice(
+                              "Đã xuất bản công khai (tạo phiên bản mới & cập nhật sitemap)."
+                            );
+                          }}
+                          className="flex-1 py-2 rounded bg-success text-on-success font-semibold"
+                        >
+                          {selected.status === "published"
+                            ? "Cập nhật bản công khai"
+                            : "Xuất bản ngay"}
+                        </button>
+                        {selected.status === "published" && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setError(null);
+                              setNotice(null);
+                              const r = await fetch(
+                                `/api/admin/articles/${selected.id}/unpublish`,
+                                { method: "POST" }
+                              );
+                              if (!r.ok) {
+                                setError("Không thể gỡ bài");
+                                return;
+                              }
+                              await refreshList();
+                              setNotice("Đã gỡ bài khỏi trang công khai.");
+                            }}
+                            className="px-3 py-2 rounded border border-danger text-danger font-medium"
+                          >
+                            Gỡ bài
+                          </button>
+                        )}
+                      </div>
+
+                      {(selected.status === "ready_to_publish" ||
+                        selected.status === "scheduled") && (
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="datetime-local"
+                            value={scheduledFor}
+                            onChange={(e) => setScheduledFor(e.target.value)}
+                            className="flex-1 rounded border border-light-admin-border px-2 py-1.5 font-code text-[11px]"
+                          />
+                          <button
+                            type="button"
+                            onClick={scheduleArticle}
+                            className="px-3 py-1.5 rounded border border-primary text-primary font-medium shrink-0"
+                          >
+                            Hẹn giờ đăng
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {versions.length > 0 && (
+                  <div className="flex flex-col gap-1.5 border-t border-light-admin-border pt-3 text-xs">
+                    <div className="font-semibold">
+                      Lịch sử phiên bản đã xuất bản ({versions.length})
+                    </div>
+                    <ul className="flex flex-col gap-1 text-[11px] text-light-admin-on-surface-variant">
+                      {versions.map((v) => (
+                        <li key={v.id}>
+                          <strong className="font-code text-light-admin-on-surface">
+                            v{v.version_number}
+                          </strong>{" "}
+                          ({new Date(v.published_at).toLocaleString("vi-VN")}):{" "}
+                          {v.change_note}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
+            )}
+          </aside>
+        </div>
+
+        {/* Reader Error Reports Triage Panel */}
+        <section className="bg-light-surface-card border border-light-admin-border rounded-lg overflow-hidden">
+          <div className="px-4 py-2.5 bg-light-admin-surface border-b border-light-admin-border flex items-center justify-between text-xs">
+            <span className="font-semibold">
+              Báo lỗi từ độc giả ({openReportCount} đang mở / {reports.length}{" "}
+              tổng)
+            </span>
+            <button
+              type="button"
+              onClick={refreshReports}
+              className="text-primary hover:underline"
+            >
+              Làm mới
+            </button>
+          </div>
+          {reports.length === 0 ? (
+            <p className="p-4 text-xs text-light-admin-on-surface-variant">
+              Chưa có báo lỗi nào từ độc giả.
+            </p>
+          ) : (
+            <ul className="divide-y divide-light-admin-border text-xs">
+              {reports.map((rep) => (
+                <li
+                  key={rep.id}
+                  className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="flex flex-col gap-0.5 max-w-2xl">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-code text-[10px] font-semibold ${
+                          rep.status === "open"
+                            ? "bg-amber-container text-on-amber-container"
+                            : "bg-success-container text-on-success-container"
+                        }`}
+                      >
+                        {rep.status}
+                      </span>
+                      <span className="font-medium">{rep.article_title}</span>
+                      <span className="font-code text-[11px] text-light-admin-on-surface-variant">
+                        /{rep.cluster_slug}/{rep.article_slug}
+                      </span>
+                    </div>
+                    <p className="text-light-admin-on-surface-variant">
+                      {rep.reporter_note}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-code text-[11px] text-light-admin-on-surface-variant">
+                      {new Date(rep.created_at).toLocaleString("vi-VN")}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateReportStatus(
+                          rep.id,
+                          rep.status === "open" ? "resolved" : "open"
+                        )
+                      }
+                      className="px-2.5 py-1 rounded border border-light-admin-border hover:border-primary text-xs font-medium"
+                    >
+                      {rep.status === "open"
+                        ? "Đánh dấu đã xử lý"
+                        : "Mở lại"}
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </main>
+    </>
+  );
+}

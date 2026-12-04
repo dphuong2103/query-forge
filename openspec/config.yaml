@@ -3,7 +3,7 @@ schema: spec-driven
 context: |
   Development happens on a shared VPS that also runs live production websites.
   Dev servers must bind to 127.0.0.1 and must not use ports 80, 443, 3000, 3001, 22 or 6768 (see AGENTS.md).
-  Designs must not require root, Docker access, or changes to nginx or anything under /home/fruits.
+  Designs must not require root, system Docker (/var/run/docker.sock), or changes to nginx or anything under /home/fruits. Rootless Docker (context `rootless`, loopback-only ports) is available for dev dependencies such as PostgreSQL.
 
 # Project context (optional)
 # Add only constraints that should guide OpenSpec artifacts and workflows.

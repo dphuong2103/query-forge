@@ -1,0 +1,646 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import type { ClusterRecord } from "@/lib/api";
+
+interface GateResult {
+  passed: boolean;
+  reason: string;
+  measurement: string;
+}
+
+interface GatesSummary {
+  ymyl_safe: GateResult;
+  official_source_available: GateResult;
+  no_fake_testing: GateResult;
+  non_duplicate_intent: GateResult;
+  multi_step_depth: GateResult;
+}
+
+interface FactorBreakdown {
+  key: string;
+  label: string;
+  score: number;
+  max_score: number;
+  provenance: string[];
+  evidence: string;
+  missing_flag?: string;
+}
+
+interface SERPResult {
+  rank: number;
+  url: string;
+  domain: string;
+  title: string;
+  tags?: string[];
+}
+
+export interface TopicRow {
+  id: string;
+  cluster_id: string;
+  cluster_slug: string;
+  cluster_name: string;
+  cluster_published_count: number;
+  original_question: string;
+  canonical_query_vi: string;
+  search_intent: string;
+  status: string;
+  reject_reason: string;
+  monetization_note: string;
+  source_platform: string;
+  primary_source_url: string;
+  license_tag: string;
+  gates_passed?: boolean | null;
+  gates_json?: GatesSummary | null;
+  total_score?: number | null;
+  confidence?: string | null;
+  routing_bucket?: string | null;
+  breakdown_json?: FactorBreakdown[] | null;
+  missing_data?: string[] | null;
+  serp_snapshot_json?: SERPResult[] | null;
+  official_source_url?: string | null;
+}
+
+export interface TopicsPayload {
+  topics: TopicRow[];
+  funnel: {
+    collected_count: number;
+    analyzed_count: number;
+    approved_count: number;
+    rejected_count: number;
+  };
+  daily_budget: {
+    ai_spent_usd: number;
+    ai_cap_usd: number;
+    serp_spent_usd: number;
+    serp_cap_usd: number;
+    total_spent_usd: number;
+    total_cap_usd: number;
+  };
+}
+
+export default function TopicsClient({
+  initialData,
+  clusters,
+}: {
+  initialData: TopicsPayload;
+  clusters: ClusterRecord[];
+}) {
+  const [data, setData] = useState<TopicsPayload>(initialData);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialData.topics[0]?.id || null
+  );
+  const [search, setSearch] = useState("");
+  const [clusterFilter, setClusterFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [editQuery, setEditQuery] = useState("");
+  const [editClusterId, setEditClusterId] = useState("");
+  const [rejectReason, setRejectReason] = useState("");
+  const [mergeTargetId, setMergeTargetId] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const filtered = useMemo(() => {
+    return data.topics.filter((t) => {
+      if (clusterFilter !== "all" && t.cluster_id !== clusterFilter) return false;
+      if (statusFilter !== "all" && t.status !== statusFilter) return false;
+      if (
+        search.trim() &&
+        !`${t.canonical_query_vi} ${t.original_question}`
+          .toLowerCase()
+          .includes(search.trim().toLowerCase())
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [data.topics, clusterFilter, statusFilter, search]);
+
+  const selected = useMemo(
+    () => data.topics.find((t) => t.id === selectedId) || filtered[0] || null,
+    [data.topics, selectedId, filtered]
+  );
+
+  async function refresh() {
+    const res = await fetch("/api/admin/topics", { cache: "no-store" });
+    if (res.ok) {
+      const next = (await res.json()) as TopicsPayload;
+      setData(next);
+    }
+  }
+
+  function selectTopic(t: TopicRow) {
+    setSelectedId(t.id);
+    setEditQuery(t.canonical_query_vi);
+    setEditClusterId(t.cluster_id);
+    setRejectReason("");
+    setMergeTargetId("");
+    setNotice(null);
+    setError(null);
+  }
+
+  async function handleSaveEdit() {
+    if (!selected) return;
+    setError(null);
+    setNotice(null);
+    const res = await fetch(`/api/admin/topics/${selected.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        canonical_query_vi: editQuery || selected.canonical_query_vi,
+        cluster_id: editClusterId || selected.cluster_id,
+      }),
+    });
+    if (!res.ok) {
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      setError(d.error || "Không thể lưu chỉnh sửa");
+      return;
+    }
+    await fetch(`/api/admin/topics/${selected.id}/analyze`, { method: "POST" });
+    await refresh();
+    setNotice("Đã lưu truy vấn VN & chấm điểm lại.");
+  }
+
+  async function handleApprove(id: string) {
+    setError(null);
+    setNotice(null);
+    const res = await fetch(`/api/admin/topics/${id}/approve`, { method: "POST" });
+    const d = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      setError(d.error || "Không thể duyệt chủ đề");
+      return;
+    }
+    await refresh();
+    setNotice("Đã duyệt chủ đề.");
+  }
+
+  async function handleReject(id: string) {
+    setError(null);
+    setNotice(null);
+    if (!rejectReason.trim()) {
+      setError("Vui lòng nhập lý do từ chối trước khi xác nhận.");
+      return;
+    }
+    const res = await fetch(`/api/admin/topics/${id}/reject`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: rejectReason.trim() }),
+    });
+    const d = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      setError(d.error || "Không thể từ chối");
+      return;
+    }
+    setRejectReason("");
+    await refresh();
+    setNotice("Đã từ chối chủ đề kèm lý do.");
+  }
+
+  async function handleMerge(id: string) {
+    setError(null);
+    setNotice(null);
+    if (!mergeTargetId) {
+      setError("Chọn chủ đề đích để gộp cụm.");
+      return;
+    }
+    const res = await fetch(`/api/admin/topics/${id}/merge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target_topic_id: mergeTargetId }),
+    });
+    const d = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      setError(d.error || "Không thể gộp chủ đề");
+      return;
+    }
+    setMergeTargetId("");
+    await refresh();
+    setNotice("Đã gộp chủ đề và giữ nguyên nguồn tham chiếu.");
+  }
+
+  const ymylBlocked =
+    selected?.gates_json && selected.gates_json.ymyl_safe
+      ? !selected.gates_json.ymyl_safe.passed
+      : false;
+
+  return (
+    <>
+      <header className="bg-light-surface-card border-b border-light-admin-border px-gutter-lg h-16 flex items-center justify-between gap-gutter-md">
+        <h1 className="font-headline text-xl font-semibold">
+          Chủ đề &amp; Cơ hội SEO
+        </h1>
+        <div className="flex items-center gap-3">
+          <div className="px-3 py-1 rounded-full bg-light-admin-surface border border-light-admin-border font-code text-xs tabular-nums">
+            ${data.daily_budget.total_spent_usd.toFixed(3)} / $
+            {data.daily_budget.total_cap_usd.toFixed(2)} hôm nay
+          </div>
+          <Link
+            href="/admin/sources"
+            className="px-3 py-1.5 rounded bg-primary text-on-primary text-xs font-semibold"
+          >
+            + Thêm câu hỏi thủ công
+          </Link>
+        </div>
+      </header>
+
+      <main className="flex-1 p-gutter-lg flex flex-col gap-gutter-lg">
+        {notice && (
+          <div className="rounded border border-primary-border bg-primary-container px-4 py-2 text-xs text-on-primary-container">
+            {notice}
+          </div>
+        )}
+        {error && (
+          <div className="rounded border border-danger bg-danger-container px-4 py-2 text-xs text-on-danger-container">
+            {error}
+          </div>
+        )}
+
+        {/* Funnel Strip */}
+        <section className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="bg-light-surface-card border border-light-admin-border rounded-lg px-4 py-2.5 flex items-center justify-between">
+            <span className="text-xs text-light-admin-on-surface-variant">Đã thu thập</span>
+            <span className="font-code text-base font-semibold tabular-nums">{data.funnel.collected_count}</span>
+          </div>
+          <div className="bg-light-surface-card border border-primary rounded-lg px-4 py-2.5 flex items-center justify-between">
+            <span className="text-xs text-primary font-medium">Đã phân tích SEO</span>
+            <span className="font-code text-base font-semibold text-primary tabular-nums">{data.funnel.analyzed_count}</span>
+          </div>
+          <div className="bg-light-surface-card border border-light-admin-border rounded-lg px-4 py-2.5 flex items-center justify-between">
+            <span className="text-xs text-light-admin-on-surface-variant">Đã duyệt chủ đề</span>
+            <span className="font-code text-base font-semibold text-success tabular-nums">{data.funnel.approved_count}</span>
+          </div>
+          <div className="bg-light-surface-card border border-light-admin-border rounded-lg px-4 py-2.5 flex items-center justify-between">
+            <span className="text-xs text-light-admin-on-surface-variant">Đã loại / Chặn YMYL</span>
+            <span className="font-code text-base font-semibold text-danger tabular-nums">{data.funnel.rejected_count}</span>
+          </div>
+        </section>
+
+        {/* Split View 65% / 35% */}
+        <section className="grid grid-cols-12 gap-gutter-lg items-start">
+          <div className="col-span-12 lg:col-span-8 bg-light-surface-card border border-light-admin-border rounded-lg overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-light-admin-border bg-light-admin-surface flex flex-wrap items-center justify-between gap-2">
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Lọc câu hỏi..."
+                className="w-56 rounded border border-light-admin-border bg-light-surface-card px-2.5 py-1 text-xs"
+              />
+              <div className="flex items-center gap-2 text-xs">
+                <select
+                  value={clusterFilter}
+                  onChange={(e) => setClusterFilter(e.target.value)}
+                  className="rounded border border-light-admin-border bg-light-surface-card px-2 py-1"
+                >
+                  <option value="all">Cụm: Tất cả</option>
+                  {clusters.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.published_article_count})
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="rounded border border-light-admin-border bg-light-surface-card px-2 py-1"
+                >
+                  <option value="all">Trạng thái: Tất cả</option>
+                  <option value="analyzed">Đã phân tích</option>
+                  <option value="approved">Đã duyệt</option>
+                  <option value="rejected">Đã loại</option>
+                  <option value="merged">Đã gộp</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-light-admin-surface border-b border-light-admin-border text-light-admin-on-surface-variant">
+                  <tr>
+                    <th className="px-3 py-2.5">Chủ đề</th>
+                    <th className="px-2 py-2.5">Cụm (Số bài)</th>
+                    <th className="px-2 py-2.5">Điểm</th>
+                    <th className="px-2 py-2.5">Ý định</th>
+                    <th className="px-2 py-2.5">Trạng thái</th>
+                    <th className="px-3 py-2.5 text-right">Hành động</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-light-admin-border">
+                  {filtered.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-light-admin-on-surface-variant">
+                        Chưa có chủ đề nào. Vào mục Nguồn dữ liệu để nhập câu hỏi thủ công hoặc chạy thu thập.
+                      </td>
+                    </tr>
+                  ) : (
+                    filtered.map((row) => {
+                      const isSel = selected?.id === row.id;
+                      const isYMYL = Boolean(
+                        row.gates_json?.ymyl_safe && !row.gates_json.ymyl_safe.passed
+                      );
+                      return (
+                        <tr
+                          key={row.id}
+                          onClick={() => selectTopic(row)}
+                          className={`cursor-pointer ${
+                            isSel ? "bg-primary-container" : "hover:bg-light-admin-surface"
+                          }`}
+                        >
+                          <td className="px-3 py-2.5 max-w-xs">
+                            <div className="font-medium text-light-admin-on-surface line-clamp-2">
+                              {row.canonical_query_vi}
+                            </div>
+                            <div className="flex items-center gap-1.5 mt-1">
+                              <span className="font-code text-[11px] text-light-admin-on-surface-variant">
+                                {row.source_platform}
+                              </span>
+                              {isYMYL && (
+                                <span className="px-1.5 py-0.5 rounded bg-danger-container text-on-danger-container font-semibold text-[10px]">
+                                  YMYL
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-2 py-2.5 whitespace-nowrap">
+                            <span className="px-2 py-0.5 rounded bg-light-surface-card border border-light-admin-border">
+                              {row.cluster_name} ({row.cluster_published_count})
+                            </span>
+                          </td>
+                          <td className="px-2 py-2.5 font-code tabular-nums">
+                            {row.total_score ?? "—"}
+                          </td>
+                          <td className="px-2 py-2.5">{row.search_intent}</td>
+                          <td className="px-2 py-2.5">{row.status}</td>
+                          <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              disabled={Boolean(isYMYL) || row.status === "approved"}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleApprove(row.id);
+                              }}
+                              className="px-2 py-1 rounded bg-primary text-on-primary font-medium disabled:opacity-40"
+                            >
+                              Duyệt
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Right Inspector (35% -> 4 cols) */}
+          <aside className="col-span-12 lg:col-span-4 bg-light-surface-card border border-light-admin-border rounded-lg p-gutter-md flex flex-col gap-gutter-md">
+            {!selected ? (
+              <p className="text-xs text-light-admin-on-surface-variant">
+                Chọn một chủ đề để xem 5 cổng lọc Pass/Fail, phân rã điểm 0–100 và Top 10 SERP VN.
+              </p>
+            ) : (
+              <>
+                <div className="flex items-start justify-between border-b border-light-admin-border pb-3">
+                  <div>
+                    <div className="text-xs text-light-admin-on-surface-variant">
+                      Điểm cơ hội SEO
+                    </div>
+                    <div className="font-display text-3xl font-bold tabular-nums">
+                      {selected.total_score ?? 0}
+                      <span className="text-sm font-normal text-light-admin-on-surface-variant">
+                        /100
+                      </span>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full text-xs bg-success-container text-on-success-container">
+                    Tin cậy: {selected.confidence || "—"}
+                  </span>
+                </div>
+
+                {/* 5 Pass/Fail Gates Strip */}
+                {selected.gates_json?.ymyl_safe && (
+                  <div className="flex flex-col gap-1.5 border-b border-light-admin-border pb-3">
+                    <div className="text-xs font-semibold">5 Cổng lọc Pass/Fail</div>
+                    {(
+                      [
+                        ["YMYL Auto-Block", selected.gates_json.ymyl_safe],
+                        ["Nguồn chính thức", selected.gates_json.official_source_available],
+                        ["Không cần test vật lý", selected.gates_json.no_fake_testing],
+                        ["Không trùng SERP (<40%)", selected.gates_json.non_duplicate_intent],
+                        ["Chiều sâu nhiều bước", selected.gates_json.multi_step_depth],
+                      ] as Array<[string, GateResult | undefined]>
+                    )
+                      .filter((entry): entry is [string, GateResult] => Boolean(entry[1]))
+                      .map(([label, g]) => (
+                      <div key={label} className="flex items-start justify-between gap-2 text-xs">
+                        <span className="text-light-admin-on-surface-variant" title={g.reason}>
+                          {label}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-code text-[11px] shrink-0 ${
+                            g.passed
+                              ? "bg-success-container text-on-success-container"
+                              : "bg-danger-container text-on-danger-container"
+                          }`}
+                        >
+                          {g.passed ? "PASS" : "FAIL"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* 6 Scoring Bars with dual provenance */}
+                {selected.breakdown_json && selected.breakdown_json.length > 0 && (
+                  <div className="flex flex-col gap-2.5 border-b border-light-admin-border pb-3">
+                    {selected.breakdown_json.map((f) => {
+                      const pct = Math.round((f.score / Math.max(1, f.max_score)) * 100);
+                      return (
+                        <div key={f.key} className="flex flex-col gap-1">
+                          <div className="flex justify-between text-xs">
+                            <span className="font-medium">{f.label}</span>
+                            <span className="font-code tabular-nums">
+                              {f.score}/{f.max_score}
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-light-admin-surface overflow-hidden">
+                            <div
+                              className={`h-full ${f.missing_flag ? "bg-amber" : "bg-primary"}`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <div className="flex flex-wrap gap-1.5 font-code text-[11px]">
+                            {f.provenance.map((p) => (
+                              <span
+                                key={p}
+                                className={
+                                  p.includes("Đo lường")
+                                    ? "text-primary"
+                                    : "text-on-amber-container"
+                                }
+                              >
+                                {p}
+                              </span>
+                            ))}
+                            {f.missing_flag && (
+                              <span className="px-1 rounded bg-amber-container text-on-amber-container">
+                                [Thiếu dữ liệu: {f.missing_flag}]
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Top 10 VN SERP Snapshot */}
+                {selected.serp_snapshot_json && selected.serp_snapshot_json.length > 0 && (
+                  <div className="flex flex-col gap-1.5 border-b border-light-admin-border pb-3">
+                    <div className="text-xs font-semibold">
+                      Top {selected.serp_snapshot_json.length} kết quả SERP VN
+                    </div>
+                    <ul className="flex flex-col gap-1 text-xs">
+                      {selected.serp_snapshot_json.map((item) => (
+                        <li key={item.rank} className="flex items-center justify-between gap-2">
+                          <span className="truncate">
+                            {item.rank}. {item.domain}
+                          </span>
+                          <span className="font-code text-[10px] text-light-admin-on-surface-variant shrink-0">
+                            {(item.tags || []).slice(0, 2).join(" · ") || "VN"}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Edit Canonical VN Query & Cluster */}
+                <div className="flex flex-col gap-2 border-b border-light-admin-border pb-3">
+                  <div className="text-xs font-semibold">Chỉnh sửa truy vấn VN &amp; cụm</div>
+                  <input
+                    type="text"
+                    value={editQuery || selected.canonical_query_vi}
+                    onChange={(e) => setEditQuery(e.target.value)}
+                    className="rounded border border-light-admin-border px-2 py-1.5 text-xs"
+                  />
+                  <div className="flex gap-2">
+                    <select
+                      value={editClusterId || selected.cluster_id}
+                      onChange={(e) => setEditClusterId(e.target.value)}
+                      className="flex-1 rounded border border-light-admin-border px-2 py-1.5 text-xs bg-light-surface-card"
+                    >
+                      {clusters.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.published_article_count})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleSaveEdit}
+                      className="px-2.5 py-1.5 rounded border border-primary text-primary text-xs font-medium"
+                    >
+                      Lưu &amp; chấm lại
+                    </button>
+                  </div>
+                </div>
+
+                {/* Merge & Reject with required reason */}
+                <div className="flex flex-col gap-2">
+                  <div className="flex gap-2">
+                    <select
+                      value={mergeTargetId}
+                      onChange={(e) => setMergeTargetId(e.target.value)}
+                      className="flex-1 rounded border border-light-admin-border px-2 py-1 text-xs bg-light-surface-card"
+                    >
+                      <option value="">Gộp vào chủ đề khác...</option>
+                      {data.topics
+                        .filter((t) => t.id !== selected.id && t.status !== "merged")
+                        .map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.canonical_query_vi.slice(0, 48)}
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => handleMerge(selected.id)}
+                      className="px-2.5 py-1 rounded border border-light-admin-border text-xs"
+                    >
+                      Gộp cụm
+                    </button>
+                  </div>
+
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={rejectReason}
+                      onChange={(e) => setRejectReason(e.target.value)}
+                      placeholder="Lý do từ chối (bắt buộc)..."
+                      className="flex-1 rounded border border-light-admin-border px-2 py-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleReject(selected.id)}
+                      className="px-2.5 py-1 rounded border border-danger text-danger text-xs font-medium"
+                    >
+                      Từ chối
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={ymylBlocked || selected.status === "approved"}
+                    onClick={() => handleApprove(selected.id)}
+                    className="w-full py-2 rounded bg-primary text-on-primary text-xs font-semibold disabled:opacity-40"
+                  >
+                    {ymylBlocked
+                      ? "Bị chặn tự động (YMYL)"
+                      : selected.status === "approved"
+                        ? "Đã duyệt chủ đề"
+                        : "Duyệt chủ đề"}
+                  </button>
+
+                  {selected.status === "approved" && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setError(null);
+                        setNotice(null);
+                        const r = await fetch(`/api/admin/topics/${selected.id}/research`, {
+                          method: "POST",
+                        });
+                        const d = (await r.json().catch(() => ({}))) as {
+                          error?: string;
+                          mode?: string;
+                          handoff_job?: { id: string };
+                        };
+                        if (!r.ok) {
+                          setError(d.error || "Không thể chạy Nghiên cứu");
+                          return;
+                        }
+                        if (d.mode === "handoff" && d.handoff_job) {
+                          setNotice(
+                            `Đã tạo Prompt Pack Nghiên cứu (Job ID: ${d.handoff_job.id.slice(0, 8)}). Mở mục Handoff LLM để copy/tải .md và dán kết quả.`
+                          );
+                          return;
+                        }
+                        setNotice("Đã hoàn thành AI Research. Xem báo cáo tại mục Báo cáo nghiên cứu.");
+                      }}
+                      className="w-full py-2 rounded border border-primary bg-primary-container text-on-primary-container text-xs font-semibold"
+                    >
+                      Bắt đầu Nghiên cứu (Handoff / API)
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </aside>
+        </section>
+      </main>
+    </>
+  );
+}

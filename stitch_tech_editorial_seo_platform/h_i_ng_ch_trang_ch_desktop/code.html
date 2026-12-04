@@ -1,0 +1,485 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hỏi Đúng Chỗ — Câu trả lời tiếng Việt cho câu hỏi thật</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#0F766E',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#F0FDFA',
+        'on-primary-container': '#0F766E',
+        'primary-border': '#99F6E4',
+        'amber': '#D97706',
+        'on-amber': '#1C1917',
+        'amber-container': '#FEF3C7',
+        'on-amber-container': '#92400E',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#166534',
+        'danger': '#B91C1C',
+        'on-danger': '#FFFFFF',
+        'danger-container': '#FEE2E2',
+        'on-danger-container': '#991B1B',
+        'light-surface': '#FAFAF9',
+        'light-surface-card': '#FFFFFF',
+        'light-surface-muted': '#F5F5F4',
+        'light-border': '#E7E5E4',
+        'light-on-surface': '#1C1917',
+        'light-on-surface-variant': '#57534E',
+        'light-admin-surface': '#F8FAFC',
+        'light-admin-border': '#E2E8F0',
+        'light-admin-on-surface': '#0F172A',
+        'light-admin-on-surface-variant': '#475569',
+        'editorial-paper': '#FBFAF7',
+        'editorial-ink': '#141414',
+        'editorial-secondary': '#5C5C5C',
+        'editorial-hairline': '#E6E3DC',
+        'editorial-accent': '#B33A1F',
+        'editorial-code-bg': '#F3F1EC',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Be Vietnam Pro"', 'sans-serif'],
+        'headline': ['"Be Vietnam Pro"', 'sans-serif'],
+        'title': ['"Be Vietnam Pro"', 'sans-serif'],
+        'body': ['"Be Vietnam Pro"', 'sans-serif'],
+        'label': ['"Be Vietnam Pro"', 'sans-serif'],
+        'code': ['"JetBrains Mono"', 'monospace'],
+        'editorial-serif': ['"Newsreader"', 'Georgia', 'serif'],
+        'editorial-sans': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['26px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['17px', { lineHeight: '29px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'code-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'code-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'editorial-hero': ['46px', { lineHeight: '52px', letterSpacing: '-0.02em', fontWeight: '500' }],
+        'editorial-hero-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.015em', fontWeight: '500' }],
+        'editorial-h1': ['44px', { lineHeight: '50px', letterSpacing: '-0.02em', fontWeight: '500' }],
+        'editorial-h1-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.015em', fontWeight: '500' }],
+        'editorial-h2': ['26px', { lineHeight: '32px', letterSpacing: '-0.01em', fontWeight: '500' }],
+        'editorial-h3': ['20px', { lineHeight: '27px', letterSpacing: '-0.005em', fontWeight: '500' }],
+        'editorial-body': ['18px', { lineHeight: '31px', letterSpacing: '0px', fontWeight: '400' }],
+        'editorial-kicker': ['11px', { lineHeight: '16px', letterSpacing: '0.09em', fontWeight: '600' }],
+        'editorial-step-num': ['32px', { lineHeight: '34px', letterSpacing: '-0.02em', fontWeight: '500' }],
+        'editorial-logo-lg': ['72px', { lineHeight: '78px', letterSpacing: '-0.01em', fontWeight: '500' }],
+        'editorial-logo-sm': ['24px', { lineHeight: '28px', letterSpacing: '-0.01em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&amp;display=swap" rel="stylesheet">
+</head>
+<body class="bg-editorial-paper text-editorial-ink font-editorial-sans min-h-[1024px] flex flex-col antialiased" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Shared Header (Desktop) -->
+  <header class="sticky top-0 z-30 bg-editorial-paper border-b border-editorial-hairline">
+    <div class="max-w-[1280px] mx-auto px-gutter-xl h-16 flex items-center justify-between gap-gutter-lg">
+      <div class="flex items-center gap-gutter-xl">
+        <a href="#" class="shrink-0 flex items-baseline">
+          <span class="font-editorial-serif text-editorial-h2 text-editorial-ink tracking-tight" data-design-text-token="editorial-h2">Hỏi Đúng Chỗ<span class="text-editorial-accent">.</span></span>
+        </a>
+
+        <nav aria-label="Điều hướng chính" class="flex items-center gap-gutter-lg">
+          <a href="#" class="font-editorial-sans text-label-lg text-editorial-secondary hover:text-editorial-ink transition-colors duration-state-change whitespace-nowrap" data-design-text-token="label-lg">Mới nhất</a>
+
+          <div class="relative">
+            <button type="button" onclick="document.getElementById(&#39;topics-dropdown&#39;).classList.toggle(&#39;hidden&#39;)" aria-expanded="false" class="inline-flex items-center gap-gutter-xs font-editorial-sans text-label-lg text-editorial-secondary hover:text-editorial-ink whitespace-nowrap" data-design-text-token="label-lg">
+              <span>Chủ đề</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+
+            <div id="topics-dropdown" class="hidden absolute left-0 top-10 w-72 bg-editorial-paper border border-editorial-hairline p-gutter-sm z-40 flex flex-col divide-y divide-editorial-hairline">
+              <a href="#" class="flex items-center justify-between px-gutter-sm py-gutter-sm hover:text-editorial-accent transition-colors duration-state-change">
+                <span class="font-editorial-sans text-body-sm text-editorial-ink" data-design-text-token="body-sm">Email &amp; Workspace</span>
+                <span class="font-code text-code-sm text-editorial-secondary tabular-nums" data-design-text-token="code-sm">6</span>
+              </a>
+              <a href="#" class="flex items-center justify-between px-gutter-sm py-gutter-sm hover:text-editorial-accent transition-colors duration-state-change">
+                <span class="font-editorial-sans text-body-sm text-editorial-ink" data-design-text-token="body-sm">Bán hàng quốc tế</span>
+                <span class="font-code text-code-sm text-editorial-secondary tabular-nums" data-design-text-token="code-sm">5</span>
+              </a>
+              <a href="#" class="flex items-center justify-between px-gutter-sm py-gutter-sm hover:text-editorial-accent transition-colors duration-state-change">
+                <span class="font-editorial-sans text-body-sm text-editorial-ink" data-design-text-token="body-sm">Tự động hóa văn phòng</span>
+                <span class="font-code text-code-sm text-editorial-secondary tabular-nums" data-design-text-token="code-sm">4</span>
+              </a>
+              <a href="#" class="flex items-center justify-between px-gutter-sm py-gutter-sm hover:text-editorial-accent transition-colors duration-state-change">
+                <span class="font-editorial-sans text-body-sm text-editorial-ink" data-design-text-token="body-sm">WordPress &amp; Hosting</span>
+                <span class="font-code text-code-sm text-editorial-secondary tabular-nums" data-design-text-token="code-sm">4</span>
+              </a>
+              <div class="pt-gutter-sm mt-gutter-xs">
+                <a href="#" class="block px-gutter-sm py-gutter-xs font-editorial-sans text-label-md text-editorial-accent hover:underline" data-design-text-token="label-md">Xem tất cả chủ đề →</a>
+              </div>
+            </div>
+          </div>
+
+          <a href="#" class="font-editorial-sans text-label-lg text-editorial-secondary hover:text-editorial-ink transition-colors duration-state-change whitespace-nowrap" data-design-text-token="label-lg">Về chúng tôi</a>
+        </nav>
+      </div>
+
+      <div class="w-64 shrink-0">
+        <label class="relative flex items-center border-b border-editorial-hairline focus-within:border-editorial-ink transition-colors duration-state-change">
+          <span class="sr-only">Tìm câu hỏi hoặc hướng dẫn</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="text-editorial-secondary shrink-0"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <input type="search" placeholder="Tìm câu hỏi hoặc hướng dẫn..." class="w-full bg-transparent border-0 pl-gutter-sm pr-0 py-gutter-xs font-editorial-sans text-body-sm text-editorial-ink placeholder:text-editorial-secondary focus:ring-0">
+        </label>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-[1280px] w-full mx-auto px-gutter-xl py-section flex flex-col gap-section">
+
+    <!-- 1. Hero: Constrained headline for two balanced lines -->
+    <section class="flex flex-col gap-gutter-lg w-full pb-gutter-xl border-b border-editorial-hairline">
+      <h1 class="font-editorial-serif text-editorial-hero text-editorial-ink text-balance max-w-3xl" data-design-text-token="editorial-hero">
+        Câu trả lời tiếng Việt cho câu hỏi thật — dẫn chứng từ nguồn chính thức
+      </h1>
+
+      <div class="flex flex-col gap-gutter-md max-w-2xl">
+        <div class="flex items-center gap-gutter-md border-b border-editorial-ink pb-gutter-xs">
+          <label class="relative flex-1 flex items-center">
+            <span class="sr-only">Tìm câu hỏi hoặc hướng dẫn</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="text-editorial-secondary shrink-0"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input type="search" placeholder="Tìm câu hỏi hoặc hướng dẫn..." class="w-full bg-transparent border-0 pl-gutter-sm pr-gutter-sm py-gutter-xs font-editorial-sans text-body-lg text-editorial-ink placeholder:text-editorial-secondary focus:ring-0">
+          </label>
+          <button type="button" class="font-editorial-sans text-label-lg text-editorial-accent hover:underline shrink-0 py-gutter-xs" data-design-text-token="label-lg">
+            Tìm lời giải →
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-gutter-sm font-editorial-sans text-body-sm text-editorial-secondary">
+          <span class="text-editorial-ink font-medium" data-design-text-token="body-sm">Chủ đề nổi bật:</span>
+          <a href="#" class="hover:text-editorial-accent underline decoration-editorial-hairline underline-offset-4" data-design-text-token="body-sm">DMARC</a>
+          <span aria-hidden="true">·</span>
+          <a href="#" class="hover:text-editorial-accent underline decoration-editorial-hairline underline-offset-4" data-design-text-token="body-sm">Rút tiền Payoneer</a>
+          <span aria-hidden="true">·</span>
+          <a href="#" class="hover:text-editorial-accent underline decoration-editorial-hairline underline-offset-4" data-design-text-token="body-sm">Apps Script</a>
+          <span aria-hidden="true">·</span>
+          <a href="#" class="hover:text-editorial-accent underline decoration-editorial-hairline underline-offset-4" data-design-text-token="body-sm">Etsy bị khóa</a>
+          <span aria-hidden="true">·</span>
+          <a href="#" class="hover:text-editorial-accent underline decoration-editorial-hairline underline-offset-4" data-design-text-token="body-sm">Lỗi WordPress</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Lead Story (Title/Standfirst + 16:9 Annotated Screenshot) + Narrow "Biên tập viên chọn" on Far Right -->
+    <section class="grid grid-cols-12 gap-gutter-xl items-start pb-gutter-xl border-b border-editorial-hairline">
+      <!-- Lead Story (9 cols, internally split 6 + 6) -->
+      <article class="col-span-9 pr-gutter-xl border-r border-editorial-hairline">
+        <a href="#" class="group grid grid-cols-12 gap-gutter-lg items-start">
+          <div class="col-span-6 flex flex-col gap-gutter-md">
+            <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-accent" data-design-text-token="editorial-kicker">Email &amp; Workspace</span>
+            <h2 class="font-editorial-serif text-display-lg text-editorial-ink group-hover:text-editorial-accent transition-colors duration-state-change text-balance" data-design-text-token="display-lg">
+              Email gửi từ tên miền riêng bị vào Spam Gmail: cách cấu hình SPF, DKIM và DMARC đúng
+            </h2>
+            <p class="font-editorial-sans text-body-lg text-editorial-secondary text-pretty" data-design-text-token="body-lg">
+              Giữ duy nhất một bản ghi TXT SPF, bật khóa DKIM 2048-bit trong Admin Console và thiết lập bản ghi _dmarc chuẩn để thư vào thẳng hộp thư đến.
+            </p>
+            <div class="flex flex-wrap items-center gap-gutter-sm font-editorial-sans text-body-sm text-editorial-secondary tabular-nums pt-gutter-xs">
+              <span data-design-text-token="body-sm">Cập nhật: 12/03/2026</span>
+              <span aria-hidden="true">·</span>
+              <span data-design-text-token="body-sm">7 phút đọc</span>
+              <span aria-hidden="true">·</span>
+              <span class="text-editorial-ink font-medium" data-design-text-token="body-sm">Đã kiểm chứng nguồn</span>
+            </div>
+          </div>
+
+          <!-- 16:9 Annotated Screenshot in Right Column of Lead Story -->
+          <figure class="col-span-6 flex flex-col gap-gutter-xs">
+            <div class="aspect-video border border-editorial-hairline bg-light-surface-card overflow-hidden flex flex-col justify-between">
+              <div class="px-gutter-md py-gutter-xs border-b border-editorial-hairline bg-editorial-paper flex items-center justify-between gap-gutter-sm">
+                <span class="font-code text-code-sm text-editorial-secondary truncate" data-design-text-token="code-sm">admin.google.com › Gmail › Xác thực email</span>
+                <span class="font-code text-code-sm text-editorial-secondary shrink-0" data-design-text-token="code-sm">Admin Console</span>
+              </div>
+              <div class="p-gutter-md flex-1 flex flex-col justify-between gap-gutter-sm">
+                <div class="flex items-center justify-between border-b border-editorial-hairline pb-gutter-xs">
+                  <div class="flex items-center gap-gutter-xs">
+                    <span class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">Tên miền:</span>
+                    <span class="font-code text-code-sm bg-editorial-code-bg px-gutter-xs py-0.5 border border-editorial-hairline text-editorial-ink" data-design-text-token="code-sm">tenmien.vn</span>
+                  </div>
+                  <span class="w-5 h-5 rounded-full bg-editorial-accent text-editorial-paper inline-flex items-center justify-center font-editorial-sans text-label-sm font-semibold shrink-0" data-design-text-token="label-sm">1</span>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span class="font-editorial-sans text-label-sm text-editorial-ink" data-design-text-token="label-sm">Khóa DKIM 2048-bit · google._domainkey</span>
+                  <span class="w-5 h-5 rounded-full bg-editorial-accent text-editorial-paper inline-flex items-center justify-center font-editorial-sans text-label-sm font-semibold shrink-0" data-design-text-token="label-sm">2</span>
+                </div>
+                <div class="bg-editorial-code-bg border border-editorial-hairline p-gutter-xs flex items-center justify-between gap-gutter-xs">
+                  <span class="font-code text-code-sm text-editorial-ink truncate" data-design-text-token="code-sm">v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0...</span>
+                  <div class="flex items-center gap-gutter-xs shrink-0">
+                    <span class="px-gutter-xs py-0.5 bg-editorial-ink text-editorial-paper font-editorial-sans text-label-sm" data-design-text-token="label-sm">Xác thực</span>
+                    <span class="w-5 h-5 rounded-full bg-editorial-accent text-editorial-paper inline-flex items-center justify-center font-editorial-sans text-label-sm font-semibold" data-design-text-token="label-sm">3</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <figcaption class="font-editorial-sans text-label-sm text-editorial-secondary" data-design-text-token="label-sm">
+              Ảnh chụp màn hình: Google Admin Console, 12/03/2026
+            </figcaption>
+          </figure>
+        </a>
+      </article>
+
+      <!-- Narrow "Biên tập viên chọn" on Far Right (3 cols) -->
+      <aside class="col-span-3 flex flex-col gap-gutter-md">
+        <h2 class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary border-b border-editorial-hairline pb-gutter-sm" data-design-text-token="editorial-kicker">Biên tập viên chọn</h2>
+
+        <a href="#" class="group flex flex-col gap-gutter-xs pb-gutter-md border-b border-editorial-hairline">
+          <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary" data-design-text-token="editorial-kicker">Bán hàng quốc tế</span>
+          <h3 class="font-editorial-serif text-editorial-h3 text-editorial-ink group-hover:text-editorial-accent transition-colors duration-state-change text-balance" data-design-text-token="editorial-h3">
+            Rút tiền Payoneer về ngân hàng Việt Nam bị giữ lệnh: cần chuẩn bị giấy tờ gì?
+          </h3>
+          <span class="font-editorial-sans text-label-md text-editorial-accent" data-design-text-token="label-md">Xem hướng dẫn →</span>
+        </a>
+
+        <a href="#" class="group flex flex-col gap-gutter-xs">
+          <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary" data-design-text-token="editorial-kicker">Tự động hóa văn phòng</span>
+          <h3 class="font-editorial-serif text-editorial-h3 text-editorial-ink group-hover:text-editorial-accent transition-colors duration-state-change text-balance" data-design-text-token="editorial-h3">
+            Tự động gửi email báo cáo PDF từ Google Sheets mỗi sáng bằng Apps Script
+          </h3>
+          <span class="font-editorial-sans text-label-md text-editorial-accent" data-design-text-token="label-md">Xem hướng dẫn →</span>
+        </a>
+      </aside>
+    </section>
+
+    <!-- 3a. "Bắt đầu theo chủ đề": 4 Cluster Blocks in 2x2 Grid -->
+    <section class="flex flex-col gap-gutter-lg pb-gutter-xl border-b border-editorial-hairline">
+      <div class="flex items-baseline justify-between border-b border-editorial-ink pb-gutter-sm">
+        <h2 class="font-editorial-serif text-editorial-h2 text-editorial-ink" data-design-text-token="editorial-h2">Bắt đầu theo chủ đề</h2>
+        <span class="font-editorial-sans text-label-sm text-editorial-secondary tabular-nums" data-design-text-token="label-sm">4 cụm chủ đề · 19 bài hướng dẫn</span>
+      </div>
+
+      <div class="grid grid-cols-2 gap-x-gutter-xl gap-y-gutter-xl">
+        <!-- Cluster 1 -->
+        <div class="flex flex-col justify-between gap-gutter-md pb-gutter-lg border-b border-editorial-hairline">
+          <div class="flex flex-col gap-gutter-xs">
+            <h3 class="font-editorial-serif text-editorial-h2 text-editorial-ink" data-design-text-token="editorial-h2">Email &amp; Workspace</h3>
+            <p class="font-editorial-sans text-body-md text-editorial-secondary" data-design-text-token="body-md">
+              Cấu hình DNS xác thực thư, chuyển đổi hộp thư doanh nghiệp và xử lý lỗi gửi nhận.
+            </p>
+          </div>
+          <ul class="divide-y divide-editorial-hairline border-t border-editorial-hairline">
+            <li class="py-gutter-sm"><a href="#" class="font-editorial-sans text-body-md text-editorial-ink hover:text-editorial-accent" data-design-text-token="body-md">Cấu hình SPF, DKIM và DMARC để email không vào Spam Gmail</a></li>
+            <li class="py-gutter-sm"><a href="#" class="font-editorial-sans text-body-md text-editorial-ink hover:text-editorial-accent" data-design-text-token="body-md">Chuyển email công ty từ cPanel sang Google Workspace không mất thư cũ</a></li>
+            <li class="py-gutter-sm"><a href="#" class="font-editorial-sans text-body-md text-editorial-ink hover:text-editorial-accent" data-design-text-token="body-md">Sửa lỗi 550-5.7.26 Unauthenticated email from domain</a></li>
+          </ul>
+          <a href="#" class="font-editorial-sans text-label-md text-editorial-accent hover:underline" data-design-text-token="label-md">Xem tất cả →</a>
+        </div>
+
+        <!-- Cluster 2 -->
+        <div class="flex flex-col justify-between gap-gutter-md pb-gutter-lg border-b border-editorial-hairline">
+          <div class="flex flex-col gap-gutter-xs">
+            <h3 class="font-editorial-serif text-editorial-h2 text-editorial-ink" data-design-text-token="editorial-h2">Bán hàng quốc tế</h3>
+            <p class="font-editorial-sans text-body-md text-editorial-secondary" data-design-text-token="body-md">
+              Thủ tục xác minh tài khoản, giải quyết giữ lệnh thanh toán và kháng nghị sàn thương mại.
+            </p>
+          </div>
+          <ul class="divide-y divide-editorial-hairline border-t border-editorial-hairline">
+            <li class="py-gutter-sm"><a href="#" class="font-editorial-sans text-body-md text-editorial-ink hover:text-editorial-accent" data-design-text-token="body-md">Rút tiền Payoneer về ngân hàng Việt Nam bị giữ lệnh: cần giấy tờ gì?</a></li>
+            <li class="py-gutter-sm"><a href="#" class="font-editorial-sans text-body-md text-editorial-ink hover:text-editorial-accent" data-design-text-token="body-md">Tài khoản Etsy mới mở bị tạm khóa sau khi đăng sản phẩm đầu tiên</a></li>
+            <li class="py-gutter-sm"><a href="#" class="font-editorial-sans text-body-md text-editorial-ink hover:text-editorial-accent" data-design-text-token="body-md">Điền mẫu thuế W-8BEN cho cá nhân bán hàng trên nền tảng Mỹ</a></li>
+          </ul>
+          <a href="#" class="font-editorial-sans text-label-md text-editorial-accent hover:underline" data-design-text-token="label-md">Xem tất cả →</a>
+        </div>
+
+        <!-- Cluster 3 -->
+        <div class="flex flex-col justify-between gap-gutter-md pb-gutter-lg border-b border-editorial-hairline">
+          <div class="flex flex-col gap-gutter-xs">
+            <h3 class="font-editorial-serif text-editorial-h2 text-editorial-ink" data-design-text-token="editorial-h2">Tự động hóa văn phòng</h3>
+            <p class="font-editorial-sans text-body-md text-editorial-secondary" data-design-text-token="body-md">
+              Kịch bản Apps Script, tối ưu hiệu năng Google Sheets và kết nối biểu mẫu nội bộ.
+            </p>
+          </div>
+          <ul class="divide-y divide-editorial-hairline border-t border-editorial-hairline">
+            <li class="py-gutter-sm"><a href="#" class="font-editorial-sans text-body-md text-editorial-ink hover:text-editorial-accent" data-design-text-token="body-md">Tự động gửi email báo cáo PDF từ Google Sheets mỗi sáng</a></li>
+            <li class="py-gutter-sm"><a href="#" class="font-editorial-sans text-body-md text-editorial-ink hover:text-editorial-accent" data-design-text-token="body-md">Sửa lỗi &#34;Exceeded maximum execution time&#34; khi xử lý 5.000 dòng</a></li>
+            <li class="py-gutter-sm"><a href="#" class="font-editorial-sans text-body-md text-editorial-ink hover:text-editorial-accent" data-design-text-token="body-md">Đồng bộ phản hồi Google Forms sang kênh Slack theo thời gian thực</a></li>
+          </ul>
+          <a href="#" class="font-editorial-sans text-label-md text-editorial-accent hover:underline" data-design-text-token="label-md">Xem tất cả →</a>
+        </div>
+
+        <!-- Cluster 4 -->
+        <div class="flex flex-col justify-between gap-gutter-md pb-gutter-lg border-b border-editorial-hairline">
+          <div class="flex flex-col gap-gutter-xs">
+            <h3 class="font-editorial-serif text-editorial-h2 text-editorial-ink" data-design-text-token="editorial-h2">WordPress &amp; Hosting</h3>
+            <p class="font-editorial-sans text-body-md text-editorial-secondary" data-design-text-token="body-md">
+              Khắc phục sự cố cơ sở dữ liệu, cấu hình Nginx/SSL và bảo trì máy chủ web.
+            </p>
+          </div>
+          <ul class="divide-y divide-editorial-hairline border-t border-editorial-hairline">
+            <li class="py-gutter-sm"><a href="#" class="font-editorial-sans text-body-md text-editorial-ink hover:text-editorial-accent" data-design-text-token="body-md">Sửa lỗi &#34;Error establishing a database connection&#34; trên Nginx và MariaDB</a></li>
+            <li class="py-gutter-sm"><a href="#" class="font-editorial-sans text-body-md text-editorial-ink hover:text-editorial-accent" data-design-text-token="body-md">Khắc phục lỗi chuyển hướng vòng lặp (ERR_TOO_MANY_REDIRECTS) với Cloudflare</a></li>
+            <li class="py-gutter-sm"><a href="#" class="font-editorial-sans text-body-md text-editorial-ink hover:text-editorial-accent" data-design-text-token="body-md">Tăng giới hạn tải tệp và bộ nhớ PHP trên VPS Ubuntu an toàn</a></li>
+          </ul>
+          <a href="#" class="font-editorial-sans text-label-md text-editorial-accent hover:underline" data-design-text-token="label-md">Xem tất cả →</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3b. "Mới cập nhật": Single-column text list of 5 items, no thumbnails -->
+    <section class="flex flex-col gap-gutter-md pb-gutter-xl border-b border-editorial-hairline">
+      <div class="border-b border-editorial-ink pb-gutter-sm">
+        <h2 class="font-editorial-serif text-editorial-h2 text-editorial-ink" data-design-text-token="editorial-h2">Mới cập nhật</h2>
+      </div>
+
+      <div class="flex flex-col divide-y divide-editorial-hairline">
+        <a href="#" class="group py-gutter-md flex items-baseline justify-between gap-gutter-lg">
+          <div class="flex items-baseline gap-gutter-lg min-w-0">
+            <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary w-44 shrink-0" data-design-text-token="editorial-kicker">Bán hàng quốc tế</span>
+            <h3 class="font-editorial-serif text-editorial-h3 text-editorial-ink group-hover:text-editorial-accent truncate" data-design-text-token="editorial-h3">
+              Tài khoản Etsy mới mở bị tạm khóa (Suspended) sau khi đăng sản phẩm đầu tiên
+            </h3>
+          </div>
+          <span class="font-editorial-sans text-label-sm text-editorial-secondary tabular-nums shrink-0" data-design-text-token="label-sm">12/03/2026</span>
+        </a>
+
+        <a href="#" class="group py-gutter-md flex items-baseline justify-between gap-gutter-lg">
+          <div class="flex items-baseline gap-gutter-lg min-w-0">
+            <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary w-44 shrink-0" data-design-text-token="editorial-kicker">WordPress &amp; Hosting</span>
+            <h3 class="font-editorial-serif text-editorial-h3 text-editorial-ink group-hover:text-editorial-accent truncate" data-design-text-token="editorial-h3">
+              Sửa lỗi &#34;Error establishing a database connection&#34; trên WordPress dùng Nginx và MariaDB
+            </h3>
+          </div>
+          <span class="font-editorial-sans text-label-sm text-editorial-secondary tabular-nums shrink-0" data-design-text-token="label-sm">11/03/2026</span>
+        </a>
+
+        <a href="#" class="group py-gutter-md flex items-baseline justify-between gap-gutter-lg">
+          <div class="flex items-baseline gap-gutter-lg min-w-0">
+            <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary w-44 shrink-0" data-design-text-token="editorial-kicker">Tự động hóa văn phòng</span>
+            <h3 class="font-editorial-serif text-editorial-h3 text-editorial-ink group-hover:text-editorial-accent truncate" data-design-text-token="editorial-h3">
+              Google Apps Script báo lỗi &#34;Exceeded maximum execution time&#34; khi xử lý 5.000 dòng
+            </h3>
+          </div>
+          <span class="font-editorial-sans text-label-sm text-editorial-secondary tabular-nums shrink-0" data-design-text-token="label-sm">10/03/2026</span>
+        </a>
+
+        <a href="#" class="group py-gutter-md flex items-baseline justify-between gap-gutter-lg">
+          <div class="flex items-baseline gap-gutter-lg min-w-0">
+            <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary w-44 shrink-0" data-design-text-token="editorial-kicker">Email &amp; Workspace</span>
+            <h3 class="font-editorial-serif text-editorial-h3 text-editorial-ink group-hover:text-editorial-accent truncate" data-design-text-token="editorial-h3">
+              Chuyển email công ty từ hosting cPanel sang Google Workspace không mất thư cũ
+            </h3>
+          </div>
+          <span class="font-editorial-sans text-label-sm text-editorial-secondary tabular-nums shrink-0" data-design-text-token="label-sm">09/03/2026</span>
+        </a>
+
+        <a href="#" class="group py-gutter-md flex items-baseline justify-between gap-gutter-lg">
+          <div class="flex items-baseline gap-gutter-lg min-w-0">
+            <span class="font-editorial-sans text-editorial-kicker uppercase text-editorial-secondary w-44 shrink-0" data-design-text-token="editorial-kicker">Email &amp; Workspace</span>
+            <h3 class="font-editorial-serif text-editorial-h3 text-editorial-ink group-hover:text-editorial-accent truncate" data-design-text-token="editorial-h3">
+              Sửa lỗi 550-5.7.26 Unauthenticated email from domain khi gửi tới Gmail
+            </h3>
+          </div>
+          <span class="font-editorial-sans text-label-sm text-editorial-secondary tabular-nums shrink-0" data-design-text-token="label-sm">04/03/2026</span>
+        </a>
+      </div>
+
+      <div class="pt-gutter-xs">
+        <a href="#" class="font-editorial-sans text-label-lg text-editorial-accent hover:underline" data-design-text-token="label-lg">Xem tất cả bài mới →</a>
+      </div>
+    </section>
+
+    <!-- 3c. "Cách chúng tôi làm": Slim three-step band -->
+    <section class="flex flex-col gap-gutter-lg">
+      <div class="flex items-baseline justify-between">
+        <h2 class="font-editorial-serif text-editorial-h2 text-editorial-ink" data-design-text-token="editorial-h2">Cách chúng tôi làm</h2>
+        <div class="flex items-center gap-gutter-md font-editorial-sans text-body-sm text-editorial-secondary">
+          <span data-design-text-token="body-sm">Biên tập &amp; kiểm chứng: <strong class="font-medium text-editorial-ink">Minh Hoàng</strong></span>
+          <span aria-hidden="true">·</span>
+          <a href="#" class="text-editorial-accent hover:underline" data-design-text-token="body-sm">Chính sách biên tập →</a>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-gutter-xl border-t border-b border-editorial-hairline py-gutter-lg">
+        <div class="flex items-baseline gap-gutter-md">
+          <span class="font-editorial-serif text-editorial-step-num text-editorial-accent tabular-nums shrink-0" data-design-text-token="editorial-step-num">01</span>
+          <div class="flex flex-col gap-gutter-xs">
+            <h3 class="font-editorial-serif text-editorial-h3 text-editorial-ink" data-design-text-token="editorial-h3">Câu hỏi thật</h3>
+            <p class="font-editorial-sans text-body-sm text-editorial-secondary" data-design-text-token="body-sm">Chọn vấn đề người dùng Việt Nam gặp thực tế, bỏ qua lý thuyết thừa.</p>
+          </div>
+        </div>
+
+        <div class="flex items-baseline gap-gutter-md">
+          <span class="font-editorial-serif text-editorial-step-num text-editorial-accent tabular-nums shrink-0" data-design-text-token="editorial-step-num">02</span>
+          <div class="flex flex-col gap-gutter-xs">
+            <h3 class="font-editorial-serif text-editorial-h3 text-editorial-ink" data-design-text-token="editorial-h3">Đối chiếu nguồn chính thức</h3>
+            <p class="font-editorial-sans text-body-sm text-editorial-secondary" data-design-text-token="body-sm">Mỗi bước đều gắn liên kết và ngày truy cập tới tài liệu gốc của nhà cung cấp.</p>
+          </div>
+        </div>
+
+        <div class="flex items-baseline gap-gutter-md">
+          <span class="font-editorial-serif text-editorial-step-num text-editorial-accent tabular-nums shrink-0" data-design-text-token="editorial-step-num">03</span>
+          <div class="flex flex-col gap-gutter-xs">
+            <h3 class="font-editorial-serif text-editorial-h3 text-editorial-ink" data-design-text-token="editorial-h3">Biên tập viên kiểm chứng</h3>
+            <p class="font-editorial-sans text-body-sm text-editorial-secondary" data-design-text-token="body-sm">Kiểm tra lại câu lệnh, ảnh chụp và công khai mọi liên kết tiếp thị trước khi đăng.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Shared Footer -->
+  <footer class="border-t border-editorial-hairline bg-editorial-paper mt-gutter-xl">
+    <div class="max-w-[1280px] mx-auto px-gutter-xl py-gutter-lg flex flex-wrap items-center justify-between gap-gutter-md">
+      <p class="font-editorial-sans text-body-sm text-editorial-secondary" data-design-text-token="body-sm">
+        © 2026 Hỏi Đúng Chỗ (hoidungcho.com) — Hướng dẫn thực tế có dẫn chứng nguồn chính thức.
+      </p>
+      <nav aria-label="Liên kết chân trang" class="flex flex-wrap items-center gap-gutter-lg">
+        <a href="#" class="font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">Giới thiệu</a>
+        <a href="#" class="font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">Chính sách biên tập</a>
+        <a href="#" class="font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">Công khai liên kết tiếp thị</a>
+        <a href="#" class="font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">Bảo mật</a>
+        <a href="#" class="font-editorial-sans text-body-sm text-editorial-secondary hover:text-editorial-ink" data-design-text-token="body-sm">Liên hệ</a>
+        <a href="#" class="font-editorial-sans text-body-sm text-editorial-accent hover:underline" data-design-text-token="body-sm">RSS</a>
+      </nav>
+    </div>
+  </footer>
+
+
+
+</body></html>

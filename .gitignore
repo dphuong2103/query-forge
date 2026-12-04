@@ -1,0 +1,23 @@
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Go
+/bin/
+/handoff/
+/data/
+*.out
+coverage.txt
+
+# Node / Next.js
+web/node_modules/
+scripts/assets/node_modules/
+web/.next/
+web/out/
+web/next-env.d.ts
+
+# OS / Editor
+.DS_Store
+*.swp
+*.swo
