@@ -436,23 +436,18 @@ func (s *Service) executeE2E(
 			failE2E("research", "failed", "Không tạo được gói Nghiên cứu: "+err.Error())
 			return
 		}
-		out, err := s.runCLISync(ctx, spec, binPath, modelOverride, job.PromptPackMarkdown, true, logSink, flushLogs)
-		if err != nil {
-			st := "failed"
-			if errors.Is(err, context.Canceled) {
-				st = "canceled"
-			}
-			failE2E("research", st, "Lỗi chạy AI bước Nghiên cứu: "+err.Error())
-			return
-		}
-		res, err := s.importer.ImportResult(ctx, job.ID, out, createdBy)
+		res, err := s.runJobWithRetry(ctx, "Nghiên cứu", job.ID, job.PromptPackMarkdown, true, spec, binPath, modelOverride, createdBy, logSink, flushLogs)
 		if err != nil {
 			var naErr *handoff.NeedsAttentionError
 			if errors.As(err, &naErr) {
 				failE2E("research", "needs_attention", naErr.Error())
 				return
 			}
-			failE2E("research", "failed", "Kết quả Nghiên cứu chưa hợp lệ: "+err.Error())
+			st := "failed"
+			if errors.Is(err, context.Canceled) {
+				st = "canceled"
+			}
+			failE2E("research", st, "Lỗi bước Nghiên cứu: "+err.Error())
 			return
 		}
 		logSink.WriteString(fmt.Sprintf("✓ Nghiên cứu xong (%v nguồn, %v luận điểm).\n", res.Summary["verified_sources"], res.Summary["claims_count"]))
@@ -468,23 +463,18 @@ func (s *Service) executeE2E(
 			failE2E("draft", "failed", "Không tạo được gói Viết bài: "+err.Error())
 			return
 		}
-		out, err := s.runCLISync(ctx, spec, binPath, modelOverride, job.PromptPackMarkdown, false, logSink, flushLogs)
-		if err != nil {
-			st := "failed"
-			if errors.Is(err, context.Canceled) {
-				st = "canceled"
-			}
-			failE2E("draft", st, "Lỗi chạy AI bước Viết bài: "+err.Error())
-			return
-		}
-		res, err := s.importer.ImportResult(ctx, job.ID, out, createdBy)
+		res, err := s.runJobWithRetry(ctx, "Viết bài", job.ID, job.PromptPackMarkdown, false, spec, binPath, modelOverride, createdBy, logSink, flushLogs)
 		if err != nil {
 			var naErr *handoff.NeedsAttentionError
 			if errors.As(err, &naErr) {
 				failE2E("draft", "needs_attention", naErr.Error())
 				return
 			}
-			failE2E("draft", "failed", "Bản nháp từ AI chưa hợp lệ: "+err.Error())
+			st := "failed"
+			if errors.Is(err, context.Canceled) {
+				st = "canceled"
+			}
+			failE2E("draft", st, "Lỗi bước Viết bài: "+err.Error())
 			return
 		}
 		if aidStr, ok := res.Summary["article_id"].(string); ok {
@@ -520,11 +510,7 @@ func (s *Service) executeE2E(
 			if err != nil {
 				return false, 0, "", err
 			}
-			out, err := s.runCLISync(ctx, spec, binPath, modelOverride, job.PromptPackMarkdown, false, logSink, flushLogs)
-			if err != nil {
-				return false, 0, "", err
-			}
-			res, err := s.importer.ImportResult(ctx, job.ID, out, createdBy)
+			res, err := s.runJobWithRetry(ctx, "QA", job.ID, job.PromptPackMarkdown, false, spec, binPath, modelOverride, createdBy, logSink, flushLogs)
 			if err != nil {
 				return false, 0, "", err
 			}
@@ -590,6 +576,66 @@ func (s *Service) executeE2E(
 		SET status = 'completed', current_stage = 'done', stages_json = $2, log_output = $3, error_message = '', article_id = COALESCE($4, article_id), finished_at = NOW()
 		WHERE id = $1
 	`, runID, sb, logSink.String(), articleID)
+}
+
+func appendValidationRetryPrompt(basePrompt, errMsg string) string {
+	return basePrompt + "\n\n## CẢNH BÁO SỬA LỖI ĐỊNH DẠNG (Lần thử lại tự động)\n\n" +
+		"Lần xuất kết quả ngay trước đó bị hệ thống từ chối do lỗi kiểm định định dạng sau:\n" +
+		"- " + strings.TrimSpace(errMsg) + "\n\n" +
+		"Hãy khắc phục **chính xác** lỗi trên và CHỈ trả về đúng cấu trúc đầu ra bắt buộc (không kèm lời giải thích ngoài lề).\n"
+}
+
+// runJobWithRetry runs a handoff stage through the CLI and imports its output,
+// automatically retrying once on transient CLI/timeout failures or output
+// ValidationErrors (feeding the exact validation error back to the AI).
+// User cancellations and NeedsAttentionError (insufficient_data / blocked) are
+// never retried.
+func (s *Service) runJobWithRetry(
+	ctx context.Context,
+	stageLabel string,
+	jobID uuid.UUID,
+	basePrompt string,
+	enableWebSearch bool,
+	spec ProviderSpec,
+	binPath string,
+	modelOverride string,
+	createdBy pgtype.UUID,
+	logSink *cappedLogBuffer,
+	flushLogs func(string),
+) (handoff.ImportResult, error) {
+	const maxAttempts = 2
+	prompt := basePrompt
+	var lastErr error
+
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		if attempt > 1 {
+			flushLogs(logSink.String())
+		}
+		out, err := s.runCLISync(ctx, spec, binPath, modelOverride, prompt, enableWebSearch, logSink, flushLogs)
+		if err != nil {
+			lastErr = err
+			if errors.Is(err, context.Canceled) || ctx.Err() != nil || attempt == maxAttempts {
+				return handoff.ImportResult{}, err
+			}
+			logSink.WriteString(fmt.Sprintf("\n↻ Bước %s gặp lỗi tạm thời (%v) — tự động thử lại lần %d/%d...\n", stageLabel, err, attempt+1, maxAttempts))
+			continue
+		}
+
+		res, err := s.importer.ImportResult(ctx, jobID, out, createdBy)
+		if err == nil {
+			return res, nil
+		}
+		lastErr = err
+
+		var naErr *handoff.NeedsAttentionError
+		if errors.As(err, &naErr) || attempt == maxAttempts {
+			return handoff.ImportResult{}, err
+		}
+
+		logSink.WriteString(fmt.Sprintf("\n↻ Kết quả bước %s chưa đúng định dạng (%v) — tự động yêu cầu AI sửa lại (lần %d/%d)...\n", stageLabel, err, attempt+1, maxAttempts))
+		prompt = appendValidationRetryPrompt(basePrompt, err.Error())
+	}
+	return handoff.ImportResult{}, lastErr
 }
 
 func (s *Service) GetE2ERun(ctx context.Context, runID uuid.UUID) (E2ERun, error) {
