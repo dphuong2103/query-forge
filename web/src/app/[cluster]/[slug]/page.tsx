@@ -386,20 +386,7 @@ export default async function ArticleDetailPage({
               </ul>
             </details>
 
-            {/* 5. Cover Image (Typographic static WebP >=1200px wide, above-the-fold eager) */}
-            <figure className="flex flex-col gap-2">
-              <img
-                src={cover.webp}
-                alt={`Ảnh bìa hướng dẫn: ${article.title}`}
-                width={1200}
-                height={630}
-                loading="eager"
-                fetchPriority="high"
-                className="w-full h-auto block border border-editorial-hairline bg-editorial-paper"
-              />
-            </figure>
-
-            {/* 6. Trả lời nhanh (Left accent rule only, unboxed) */}
+            {/* 5. Trả lời nhanh (Left accent rule only, unboxed) */}
             <section
               id="sec-tldr"
               aria-labelledby="tldr-heading"

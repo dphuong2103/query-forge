@@ -4,7 +4,6 @@ import { fetchPublicSiteNav, INTERNAL_API_URL } from "@/lib/api";
 import {
   formatDateVN,
   getSiteUrl,
-  resolveCoverAssets,
   SITE_NAME,
 } from "@/lib/editorial";
 import PublicLayout from "@/components/PublicLayout";
@@ -112,8 +111,6 @@ export default async function HomePage() {
           articles: [],
         }));
 
-  const featuredCover = featured ? resolveCoverAssets(featured.slug) : null;
-
   return (
     <PublicLayout nav={nav}>
       <main className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 flex flex-col gap-12">
@@ -130,59 +127,40 @@ export default async function HomePage() {
           </p>
         </section>
 
-        {/* (2) One Large Featured Article with Typographic Cover Image */}
-        {featured && featuredCover && (
+        {/* (2) Featured Article */}
+        {featured && (
           <section
             aria-label="Bài viết nổi bật"
             className="border-b border-editorial-hairline pb-12"
           >
-            <article className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-              <div className="lg:col-span-5 flex flex-col gap-4 order-2 lg:order-1">
-                <Link
-                  href={`/${featured.cluster_slug}`}
-                  className="kicker w-fit hover:underline"
-                >
-                  {featured.cluster_name}
-                </Link>
-                <h2 className="font-serif text-[32px] sm:text-[38px] leading-[1.18] font-medium tracking-[-0.02em] text-editorial-ink">
-                  <Link
-                    href={`/${featured.cluster_slug}/${featured.slug}`}
-                    className="hover:text-editorial-accent transition-colors"
-                  >
-                    {featured.title}
-                  </Link>
-                </h2>
-                <p className="text-[17px] leading-[1.65] text-editorial-secondary">
-                  {featured.meta_description || featured.direct_answer}
-                </p>
-                <div className="flex flex-wrap items-center gap-2 text-[14px] text-editorial-secondary tabular-nums pt-1">
-                  <span>Cập nhật {formatDateVN(featured.updated_at)}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>Đã kiểm chứng</span>
-                </div>
-              </div>
-
-              <div className="lg:col-span-7 order-1 lg:order-2">
+            <article className="flex flex-col gap-4 max-w-3xl">
+              <Link
+                href={`/${featured.cluster_slug}`}
+                className="kicker w-fit hover:underline"
+              >
+                {featured.cluster_name}
+              </Link>
+              <h2 className="font-serif text-[32px] sm:text-[40px] leading-[1.16] font-medium tracking-[-0.02em] text-editorial-ink">
                 <Link
                   href={`/${featured.cluster_slug}/${featured.slug}`}
-                  className="block border border-editorial-hairline hover:border-editorial-ink transition-colors"
+                  className="hover:text-editorial-accent transition-colors"
                 >
-                  <img
-                    src={featuredCover.webp}
-                    alt={`Ảnh bìa hướng dẫn: ${featured.title}`}
-                    width={1200}
-                    height={630}
-                    loading="eager"
-                    fetchPriority="high"
-                    className="w-full h-auto block"
-                  />
+                  {featured.title}
                 </Link>
+              </h2>
+              <p className="text-[17px] leading-[1.68] text-editorial-secondary">
+                {featured.meta_description || featured.direct_answer}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 text-[14px] text-editorial-secondary tabular-nums pt-1">
+                <span>Cập nhật {formatDateVN(featured.updated_at)}</span>
+                <span aria-hidden="true">·</span>
+                <span>Đã kiểm chứng</span>
               </div>
             </article>
           </section>
         )}
 
-        {/* (3) 3–4 Curated Articles with Small Cover Images */}
+        {/* (3) Curated Articles */}
         {curated.length > 0 && (
           <section
             aria-labelledby="curated-heading"
@@ -201,29 +179,13 @@ export default async function HomePage() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-8 divide-y md:divide-y-0 md:divide-x divide-editorial-hairline">
-              {curated.map((item, idx) => {
-                const cover = resolveCoverAssets(item.slug);
-                return (
+              {curated.map((item, idx) => (
                   <article
                     key={item.id}
                     className={`flex flex-col gap-3 ${
                       idx > 0 ? "pt-6 md:pt-0 md:pl-8" : ""
                     }`}
                   >
-                    <Link
-                      href={`/${item.cluster_slug}/${item.slug}`}
-                      className="block border border-editorial-hairline hover:border-editorial-ink transition-colors"
-                    >
-                      <img
-                        src={cover.smWebp}
-                        alt={`Ảnh bìa hướng dẫn: ${item.title}`}
-                        width={640}
-                        height={360}
-                        loading="lazy"
-                        decoding="async"
-                        className="w-full h-auto block"
-                      />
-                    </Link>
                     <Link
                       href={`/${item.cluster_slug}`}
                       className="kicker w-fit hover:underline pt-1"
@@ -242,8 +204,7 @@ export default async function HomePage() {
                       Cập nhật {formatDateVN(item.updated_at)}
                     </span>
                   </article>
-                );
-              })}
+              ))}
             </div>
           </section>
         )}
