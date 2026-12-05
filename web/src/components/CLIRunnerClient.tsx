@@ -772,30 +772,62 @@ export default function CLIRunnerClient({
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 text-xs">
-              <label className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">
-                  Số bài chạy song song tối đa (1–10):
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={loopCfg.max_concurrent_runs || 3}
-                  onChange={(e) => {
-                    const n = Math.min(10, Math.max(1, Number(e.target.value) || 1));
-                    setLoopCfg((prev) => ({
-                      ...prev,
-                      max_concurrent_runs: n,
-                    }));
-                  }}
-                  className="w-16 rounded border border-light-admin-border px-2 py-1 font-code text-right"
-                />
-                <span className="text-[11px] text-light-admin-on-surface-variant">
-                  (API trực tiếp chạy tối đa 10 luồng; CLI tối đa 3 luồng)
-                </span>
-              </label>
+            <div className="rounded border border-light-admin-border bg-light-admin-surface p-3 flex flex-col gap-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={(loopCfg.max_concurrent_runs || 1) > 1}
+                    onChange={(e) => {
+                      const enable = e.target.checked;
+                      setLoopCfg((prev) => ({
+                        ...prev,
+                        max_concurrent_runs: enable
+                          ? Math.max(2, prev.max_concurrent_runs > 1 ? prev.max_concurrent_runs : 3)
+                          : 1,
+                      }));
+                    }}
+                    className="rounded border-light-admin-border text-primary"
+                  />
+                  <span className="font-semibold">
+                    Cho phép chạy song song nhiều chủ đề cùng lúc
+                  </span>
+                </label>
 
+                {(loopCfg.max_concurrent_runs || 1) > 1 ? (
+                  <label className="flex items-center gap-2">
+                    <span className="font-medium">
+                      Số lượng song song tối đa (2–10):
+                    </span>
+                    <input
+                      type="number"
+                      min={2}
+                      max={10}
+                      value={loopCfg.max_concurrent_runs || 3}
+                      onChange={(e) => {
+                        const n = Math.min(10, Math.max(2, Number(e.target.value) || 2));
+                        setLoopCfg((prev) => ({
+                          ...prev,
+                          max_concurrent_runs: n,
+                        }));
+                      }}
+                      className="w-16 rounded border border-light-admin-border bg-light-surface-card px-2 py-1 font-code text-right"
+                    />
+                  </label>
+                ) : (
+                  <span className="font-code text-[11px] text-light-admin-on-surface-variant">
+                    Đang chạy tuần tự (1 bài / lượt)
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-light-admin-on-surface-variant leading-relaxed">
+                {(loopCfg.max_concurrent_runs || 1) > 1
+                  ? `Ví dụ: bấm chạy 10 chủ đề khi đặt tối đa ${loopCfg.max_concurrent_runs} → ${loopCfg.max_concurrent_runs} chủ đề chạy song song ngay, các chủ đề còn lại tự vào hàng đợi FIFO và tự chạy tiếp ngay khi có chỗ trống. (AI API hỗ trợ tối đa 10 luồng; AI CLI trên VPS tối đa 3 luồng).`
+                  : "Khi tắt chạy song song, bấm chạy nhiều chủ đề vẫn được: 1 chủ đề chạy trước và các chủ đề còn lại tự xếp hàng chờ nối tiếp."}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 text-xs">
               <label className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">
                   Giới hạn thời gian mỗi bước AI (phút):

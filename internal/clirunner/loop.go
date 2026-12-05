@@ -378,15 +378,16 @@ func (s *Service) StartE2ERun(ctx context.Context, topicID uuid.UUID, providerID
 		modelLabel = fmt.Sprintf(" · model %s", effectiveModel)
 	}
 	initLog := fmt.Sprintf("▶ Bắt đầu chạy trọn gói E2E bằng %s%s...\n", spec.DisplayName, modelLabel)
+	queuedLog := fmt.Sprintf("⏳ Đang xếp hàng chờ lượt chạy bằng %s%s (tối đa %d luồng song song)...\n", spec.DisplayName, modelLabel, s.effectiveParallelLimit(ctx, spec.IsHTTPAPI()))
 
 	runID := uuid.New()
 	var run E2ERun
 	var rawStages []byte
 	err = s.pool.QueryRow(ctx, `
 		INSERT INTO e2e_runs (id, topic_id, provider_id, status, current_stage, stages_json, log_output, created_by)
-		VALUES ($1, $2, $3, 'running', 'approve', $4, $5, $6)
+		VALUES ($1, $2, $3, 'queued', 'approve', $4, $5, $6)
 		RETURNING id, topic_id, article_id, provider_id, status, current_stage, stages_json, log_output, error_message, started_at, finished_at, created_at
-	`, runID, topicID, spec.ID, stagesJSON, initLog, createdBy).Scan(
+	`, runID, topicID, spec.ID, stagesJSON, queuedLog, createdBy).Scan(
 		&run.ID, &run.TopicID, &run.ArticleID, &run.ProviderID, &run.Status,
 		&run.CurrentStage, &rawStages, &run.LogOutput, &run.ErrorMessage,
 		&run.StartedAt, &run.FinishedAt, &run.CreatedAt,
@@ -447,8 +448,8 @@ func (s *Service) ResumeE2ERun(ctx context.Context, prevRunID uuid.UUID, provide
 	if err != nil {
 		return E2ERun{}, fmt.Errorf("không tìm thấy phiên E2E cần chạy lại: %w", err)
 	}
-	if prev.Status == "running" {
-		return E2ERun{}, errors.New("phiên E2E này vẫn đang chạy")
+	if prev.Status == "running" || prev.Status == "queued" {
+		return E2ERun{}, errors.New("phiên E2E này đang chạy hoặc đang trong hàng đợi")
 	}
 	if prev.Status == "completed" {
 		return E2ERun{}, errors.New("phiên E2E này đã hoàn tất")
@@ -530,15 +531,16 @@ func (s *Service) ResumeE2ERun(ctx context.Context, prevRunID uuid.UUID, provide
 		modelLabel = fmt.Sprintf(" · model %s", effectiveModel)
 	}
 	initLog := fmt.Sprintf("↻ Tiếp tục chạy lại E2E từ bước %s bằng %s%s (giữ nguyên các bước đã hoàn tất trước đó)...\n", e2eStageDisplayName(resumeFrom), spec.DisplayName, modelLabel)
+	queuedLog := fmt.Sprintf("⏳ Đang xếp hàng chạy lại từ bước %s bằng %s%s (tối đa %d luồng song song)...\n", e2eStageDisplayName(resumeFrom), spec.DisplayName, modelLabel, s.effectiveParallelLimit(ctx, spec.IsHTTPAPI()))
 
 	runID := uuid.New()
 	var run E2ERun
 	var rawStages []byte
 	err = s.pool.QueryRow(ctx, `
 		INSERT INTO e2e_runs (id, topic_id, article_id, provider_id, status, current_stage, stages_json, log_output, created_by)
-		VALUES ($1, $2, $3, $4, 'running', $5, $6, $7, $8)
+		VALUES ($1, $2, $3, $4, 'queued', $5, $6, $7, $8)
 		RETURNING id, topic_id, article_id, provider_id, status, current_stage, stages_json, log_output, error_message, started_at, finished_at, created_at
-	`, runID, prev.TopicID, carryArticleID, spec.ID, resumeFrom, stagesJSON, initLog, createdBy).Scan(
+	`, runID, prev.TopicID, carryArticleID, spec.ID, resumeFrom, stagesJSON, queuedLog, createdBy).Scan(
 		&run.ID, &run.TopicID, &run.ArticleID, &run.ProviderID, &run.Status,
 		&run.CurrentStage, &rawStages, &run.LogOutput, &run.ErrorMessage,
 		&run.StartedAt, &run.FinishedAt, &run.CreatedAt,
@@ -580,12 +582,28 @@ func (s *Service) executeE2E(
 		s.mu.Unlock()
 	}()
 
+	// Wait in strict FIFO E2E queue until a parallel slot is free (e.g. 3 running, 7 queued).
+	releaseE2E, qErr := s.acquireE2ESlot(ctx, runID, spec.IsHTTPAPI())
+	if qErr != nil {
+		_, _ = s.pool.Exec(context.Background(), `
+			UPDATE e2e_runs
+			SET status = 'canceled', error_message = 'Đã hủy khi đang chờ trong hàng đợi', finished_at = NOW()
+			WHERE id = $1
+		`, runID)
+		return
+	}
+	defer releaseE2E()
+
 	logSink := &cappedLogBuffer{maxBytes: maxRunLogBytes}
 	if strings.TrimSpace(initLog) != "" {
 		logSink.WriteString(initLog)
 	} else {
 		logSink.WriteString(fmt.Sprintf("▶ Bắt đầu chạy trọn gói E2E bằng %s...\n", spec.DisplayName))
 	}
+
+	_, _ = s.pool.Exec(context.Background(), `
+		UPDATE e2e_runs SET status = 'running', started_at = NOW(), log_output = $2 WHERE id = $1
+	`, runID, logSink.String())
 
 	startRank := e2eStageRank(startStage)
 	articleID := initialArticleID
@@ -910,7 +928,7 @@ func (s *Service) CancelE2ERun(ctx context.Context, runID uuid.UUID) error {
 	}
 	_, err := s.pool.Exec(ctx, `
 		UPDATE e2e_runs SET status = 'canceled', error_message = 'Đã hủy', finished_at = NOW()
-		WHERE id = $1 AND status = 'running'
+		WHERE id = $1 AND status IN ('queued', 'running')
 	`, runID)
 	return err
 }

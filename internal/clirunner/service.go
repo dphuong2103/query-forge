@@ -80,9 +80,72 @@ type Service struct {
 	activeAPI int
 	activeCLI int
 
+	e2eQueueMu    sync.Mutex
+	e2eQueue      []uuid.UUID
+	activeE2ERuns int
+
 	mu         sync.Mutex
 	activeRuns map[uuid.UUID]context.CancelFunc
 	activeE2E  map[uuid.UUID]context.CancelFunc
+}
+
+func (s *Service) effectiveParallelLimit(ctx context.Context, isHTTPAPI bool) int {
+	limit := s.GetLoopConfig(ctx).MaxConcurrentRuns
+	if limit < 1 {
+		limit = 1
+	}
+	if !isHTTPAPI && limit > 3 {
+		limit = 3
+	}
+	if isHTTPAPI && limit > 10 {
+		limit = 10
+	}
+	return limit
+}
+
+// acquireE2ESlot enforces strict FIFO queuing at the whole-topic E2E level:
+// if limit=3 and 10 topics are submitted, 3 run in parallel and 7 wait in FIFO queue.
+func (s *Service) acquireE2ESlot(ctx context.Context, runID uuid.UUID, isHTTPAPI bool) (func(), error) {
+	s.e2eQueueMu.Lock()
+	s.e2eQueue = append(s.e2eQueue, runID)
+	s.e2eQueueMu.Unlock()
+
+	removeFromQueue := func() {
+		s.e2eQueueMu.Lock()
+		for i, id := range s.e2eQueue {
+			if id == runID {
+				s.e2eQueue = append(s.e2eQueue[:i], s.e2eQueue[i+1:]...)
+				break
+			}
+		}
+		s.e2eQueueMu.Unlock()
+	}
+
+	ticker := time.NewTicker(150 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		limit := s.effectiveParallelLimit(ctx, isHTTPAPI)
+		s.e2eQueueMu.Lock()
+		if s.activeE2ERuns < limit && len(s.e2eQueue) > 0 && s.e2eQueue[0] == runID {
+			s.e2eQueue = s.e2eQueue[1:]
+			s.activeE2ERuns++
+			s.e2eQueueMu.Unlock()
+			return func() {
+				s.e2eQueueMu.Lock()
+				s.activeE2ERuns--
+				s.e2eQueueMu.Unlock()
+			}, nil
+		}
+		s.e2eQueueMu.Unlock()
+
+		select {
+		case <-ctx.Done():
+			removeFromQueue()
+			return nil, ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 // acquireSlot waits for an available execution slot based on the admin-configured

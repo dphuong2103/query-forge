@@ -6,7 +6,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 )
 
 func TestCallOpenRouterAPIAppendsOnlineAndExtractsUsage(t *testing.T) {
@@ -95,5 +100,50 @@ func TestStageAwareSkillSystemPrompt(t *testing.T) {
 	qaPrompt, qaSkills := buildHTTPAPISystemPrompt("qa")
 	if len(qaSkills) != 2 || !strings.Contains(qaPrompt, "terminology-consistency") {
 		t.Fatalf("expected 2 qa skills including terminology-consistency, got skills=%v", qaSkills)
+	}
+}
+
+func TestFIFOQueueLimitsParallelismTo3Of10(t *testing.T) {
+	// NewService with nil pool uses DefaultLoopConfig() -> MaxConcurrentRuns = 3
+	svc := NewService(nil, nil, t.TempDir(), nil)
+
+	var current atomic.Int32
+	var peak atomic.Int32
+	var completed atomic.Int32
+	var wg sync.WaitGroup
+
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		runID := uuid.New()
+		go func(id uuid.UUID) {
+			defer wg.Done()
+			release, err := svc.acquireE2ESlot(context.Background(), id, true)
+			if err != nil {
+				t.Errorf("acquireE2ESlot error: %v", err)
+				return
+			}
+			c := current.Add(1)
+			for {
+				p := peak.Load()
+				if c <= p || peak.CompareAndSwap(p, c) {
+					break
+				}
+			}
+			time.Sleep(80 * time.Millisecond)
+			current.Add(-1)
+			release()
+			completed.Add(1)
+		}(runID)
+	}
+	wg.Wait()
+
+	if completed.Load() != 10 {
+		t.Fatalf("expected all 10 jobs to finish, got %d", completed.Load())
+	}
+	if peak.Load() > 3 {
+		t.Fatalf("expected max 3 concurrent jobs, got peak %d", peak.Load())
+	}
+	if peak.Load() < 2 {
+		t.Fatalf("expected parallel execution (>=2), got peak %d", peak.Load())
 	}
 }

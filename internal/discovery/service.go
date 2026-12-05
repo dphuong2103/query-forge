@@ -708,6 +708,7 @@ type topicWithRuntimeRow struct {
 	sqlc.ListTopicsWithAnalysisRow
 	UserExample string `json:"user_example"`
 	IsRunning   bool   `json:"is_running"`
+	IsQueued    bool   `json:"is_queued"`
 	E2EStatus   string `json:"e2e_status"`
 	E2EStage    string `json:"e2e_stage"`
 }
@@ -777,16 +778,22 @@ func (s *Service) HandleListTopics(w http.ResponseWriter, r *http.Request) {
 
 	enriched := make([]topicWithRuntimeRow, 0, len(rows))
 	runningCount := 0
+	queuedCount := 0
 	for _, row := range rows {
 		st := e2eByTopic[row.ID]
 		isRunning := st.status == "running" || activeCLITopic[row.ID]
+		isQueued := !isRunning && st.status == "queued"
 		if isRunning {
 			runningCount++
+		}
+		if isQueued {
+			queuedCount++
 		}
 		enriched = append(enriched, topicWithRuntimeRow{
 			ListTopicsWithAnalysisRow: row,
 			UserExample:               exampleByTopic[row.ID],
 			IsRunning:                 isRunning,
+			IsQueued:                  isQueued,
 			E2EStatus:                 st.status,
 			E2EStage:                  st.stage,
 		})
@@ -799,6 +806,7 @@ func (s *Service) HandleListTopics(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"topics":        enriched,
 		"running_count": runningCount,
+		"queued_count":  queuedCount,
 		"funnel":        funnel,
 		"daily_budget": map[string]any{
 			"ai_spent_usd":     aiSpent,

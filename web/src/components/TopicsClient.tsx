@@ -20,7 +20,7 @@ interface E2ERunRow {
   topic_id: string;
   article_id?: string | null;
   provider_id: string;
-  status: "running" | "completed" | "needs_attention" | "failed" | "canceled";
+  status: "queued" | "running" | "completed" | "needs_attention" | "failed" | "canceled";
   current_stage: string;
   stages: E2EStageRecord[];
   log_output: string;
@@ -85,6 +85,7 @@ export interface TopicRow {
   official_source_url?: string | null;
   user_example?: string;
   is_running?: boolean;
+  is_queued?: boolean;
   e2e_status?: string;
   e2e_stage?: string;
 }
@@ -92,6 +93,7 @@ export interface TopicRow {
 export interface TopicsPayload {
   topics: TopicRow[];
   running_count?: number;
+  queued_count?: number;
   funnel: {
     collected_count: number;
     analyzed_count: number;
@@ -192,27 +194,39 @@ export default function TopicsClient({
     Boolean(t.is_running) ||
     Boolean(e2eRun && e2eRun.topic_id === t.id && e2eRun.status === "running");
 
+  const isTopicQueued = (t: TopicRow) =>
+    !isTopicRunning(t) &&
+    (Boolean(t.is_queued) ||
+      Boolean(e2eRun && e2eRun.topic_id === t.id && e2eRun.status === "queued"));
+
   const runningTopicsCount = useMemo(
     () => data.topics.filter((t) => isTopicRunning(t)).length,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [data.topics, e2eRun]
   );
 
-  // Auto-refresh topic list every 5s while any topic is actively running AI
+  const queuedTopicsCount = useMemo(
+    () => data.topics.filter((t) => isTopicQueued(t)).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data.topics, e2eRun]
+  );
+
+  // Auto-refresh topic list every 4s while any topic is actively running or queued
   useEffect(() => {
-    if (runningTopicsCount === 0) return;
+    if (runningTopicsCount === 0 && queuedTopicsCount === 0) return;
     const timer = setInterval(() => {
       void refresh();
-    }, 5000);
+    }, 4000);
     return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runningTopicsCount]);
+  }, [runningTopicsCount, queuedTopicsCount]);
 
   const filtered = useMemo(() => {
     return data.topics.filter((t) => {
       if (clusterFilter !== "all" && t.cluster_id !== clusterFilter) return false;
       if (statusFilter === "running") {
         if (!isTopicRunning(t)) return false;
+      } else if (statusFilter === "queued") {
+        if (!isTopicQueued(t)) return false;
       } else if (statusFilter === "e2e_failed") {
         if (
           t.e2e_status !== "failed" &&
@@ -262,7 +276,12 @@ export default function TopicsClient({
 
   // Poll active E2E run every 2s until finished
   useEffect(() => {
-    if (!e2eRun || e2eRun.status !== "running") return;
+    if (
+      !e2eRun ||
+      (e2eRun.status !== "running" && e2eRun.status !== "queued")
+    ) {
+      return;
+    }
     const timer = setInterval(async () => {
       const res = await fetch(`/api/admin/e2e-runs/${e2eRun.id}`, {
         cache: "no-store",
@@ -629,6 +648,11 @@ export default function TopicsClient({
             </span>
             <span className="font-code text-base font-semibold tabular-nums text-on-amber-container">
               {runningTopicsCount}
+              {queuedTopicsCount > 0 && (
+                <span className="text-[11px] font-normal ml-1">
+                  (+{queuedTopicsCount} chờ)
+                </span>
+              )}
             </span>
           </button>
           <div className="bg-light-surface-card border border-light-admin-border rounded-lg px-4 py-2.5 flex items-center justify-between">
@@ -673,6 +697,9 @@ export default function TopicsClient({
                   <option value="all">Trạng thái: Tất cả</option>
                   <option value="running">
                     Đang chạy AI ({runningTopicsCount})
+                  </option>
+                  <option value="queued">
+                    Trong hàng đợi ({queuedTopicsCount})
                   </option>
                   <option value="e2e_failed">E2E lỗi / Cần xử lý</option>
                   <option value="collected">Mới thu thập</option>
@@ -755,6 +782,10 @@ export default function TopicsClient({
                                         : row.e2e_stage
                                     })`
                                   : ""}
+                              </span>
+                            ) : isTopicQueued(row) ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-container text-on-primary-container font-semibold text-[11px]">
+                                ⏳ Hàng đợi
                               </span>
                             ) : (
                               <div className="flex flex-col gap-0.5 items-start">
@@ -1099,7 +1130,8 @@ export default function TopicsClient({
                       disabled={
                         ymylBlocked ||
                         startingE2E ||
-                        e2eRun?.status === "running"
+                        e2eRun?.status === "running" ||
+                        e2eRun?.status === "queued"
                       }
                       onClick={handleStartE2E}
                       className="w-full py-2.5 rounded bg-primary text-on-primary text-xs font-semibold disabled:opacity-40"
@@ -1107,25 +1139,33 @@ export default function TopicsClient({
                       {ymylBlocked
                         ? "Bị chặn tự động (YMYL)"
                         : startingE2E
-                          ? "Đang khởi chạy..."
-                          : e2eRun?.status === "running"
-                            ? "Đang chạy trọn gói E2E..."
-                            : "⚡ Chạy trọn gói AI (Nghiên cứu → Viết bài → QA)"}
+                          ? "Đang xếp hàng..."
+                          : e2eRun?.status === "queued"
+                            ? "⏳ Đang xếp hàng chờ lượt chạy..."
+                            : e2eRun?.status === "running"
+                              ? "Đang chạy trọn gói E2E..."
+                              : "⚡ Chạy trọn gói AI (Nghiên cứu → Viết bài → QA)"}
                     </button>
 
                     {e2eRun && (
                       <div className="flex flex-col gap-2 border-t border-light-admin-border pt-2 text-xs">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-code text-[11px] font-semibold">
-                            {e2eRun.provider_id} · {e2eRun.status}
+                            {e2eRun.provider_id} ·{" "}
+                            {e2eRun.status === "queued"
+                              ? "⏳ trong hàng đợi"
+                              : e2eRun.status}
                           </span>
-                          {e2eRun.status === "running" && (
+                          {(e2eRun.status === "running" ||
+                            e2eRun.status === "queued") && (
                             <button
                               type="button"
                               onClick={handleCancelE2E}
                               className="text-[11px] text-danger hover:underline font-medium"
                             >
-                              Hủy chạy
+                              {e2eRun.status === "queued"
+                                ? "Hủy hàng đợi"
+                                : "Hủy chạy"}
                             </button>
                           )}
                         </div>
