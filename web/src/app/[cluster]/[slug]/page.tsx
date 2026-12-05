@@ -266,13 +266,10 @@ export default async function ArticleDetailPage({
         }}
       />
 
-      <main className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
-          {/* Left whitespace balance on wide screens */}
-          <div className="hidden lg:block lg:col-span-2" aria-hidden="true" />
-
-          {/* Center Reading Column (max ~680px) */}
-          <article className="lg:col-span-7 max-w-[680px] w-full flex flex-col gap-8">
+      <main className="max-w-[1280px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+          {/* Main Reading Column (wide desktop width for technical guides, code & diagrams) */}
+          <article className="lg:col-span-9 w-full flex flex-col gap-8">
             {/* 1. Category Kicker -> 2. H1 Title -> 3. Standfirst -> 4. Meta Line */}
             <header className="flex flex-col gap-4 border-b border-editorial-hairline pb-6">
               <div className="flex flex-wrap items-center gap-2">
