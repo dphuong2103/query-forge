@@ -222,7 +222,7 @@ func (s *Service) HandleGetDashboard(w http.ResponseWriter, r *http.Request) {
 		       t.pinned, t.skipped, t.blocked, t.update_target_article_id, t.similarity_score, t.updated_at
 		FROM topics t
 		JOIN clusters c ON c.id = t.cluster_id
-		LEFT JOIN topic_seo_analyses sa ON sa.topic_id = t.id
+		LEFT JOIN seo_analyses sa ON sa.topic_id = t.id
 		LEFT JOIN articles a ON a.topic_id = t.id
 		WHERE t.site_id = $1 AND a.id IS NULL AND t.status <> 'merged'
 		ORDER BY t.pinned DESC, t.blocked ASC, t.skipped ASC, COALESCE(sa.total_score, 0) DESC, t.updated_at DESC

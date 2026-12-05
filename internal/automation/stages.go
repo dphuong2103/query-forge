@@ -359,7 +359,9 @@ func (s *Service) execNormalize(ctx context.Context, cfg Settings, dryRun bool, 
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, original_question, canonical_query_vi, normalized_query_key, status
 		FROM topics
-		WHERE site_id = $1 AND status IN ('discovered', 'analyzed', 'approved')
+		WHERE site_id = $1
+		  AND status IN ('discovered', 'analyzed', 'approved')
+		  AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.topic_id = topics.id)
 		ORDER BY created_at ASC
 	`, siteRow.ID)
 	if err != nil {
@@ -464,7 +466,7 @@ func (s *Service) execScore(ctx context.Context, cfg Settings, dryRun bool, logf
 	rows, err := s.pool.Query(ctx, `
 		SELECT t.id, t.canonical_query_vi
 		FROM topics t
-		LEFT JOIN topic_seo_analyses sa ON sa.topic_id = t.id
+		LEFT JOIN seo_analyses sa ON sa.topic_id = t.id
 		WHERE t.site_id = $1
 		  AND t.status IN ('discovered', 'analyzed')
 		  AND t.blocked = FALSE
@@ -759,31 +761,43 @@ func (s *Service) execFullDryRun(ctx context.Context, cfg Settings, logf func(st
 	if err != nil {
 		return 0, 0, 0, nil, err
 	}
-	// If there are unscored topics, simulate scoring up to 3 samples in-memory without writing!
+	// If there are unscored topics, simulate scoring up to 5 samples in-memory without writing!
 	var unscoredSamples []struct {
-		query   string
-		cluster string
+		id        uuid.UUID
+		clusterID uuid.UUID
+		query     string
+		cluster   string
+		cname     string
 	}
 	if urows, qErr := s.pool.Query(ctx, `
-		SELECT t.canonical_query_vi, c.slug
+		SELECT t.id, t.cluster_id, t.canonical_query_vi, c.slug, c.name
 		FROM topics t
 		JOIN clusters c ON c.id = t.cluster_id
-		LEFT JOIN topic_seo_analyses sa ON sa.topic_id = t.id
-		WHERE t.site_id = $1 AND t.status IN ('discovered', 'analyzed') AND sa.topic_id IS NULL
+		LEFT JOIN seo_analyses sa ON sa.topic_id = t.id
+		LEFT JOIN articles a ON a.topic_id = t.id
+		WHERE t.site_id = $1 AND t.status IN ('discovered', 'analyzed') AND sa.topic_id IS NULL AND a.id IS NULL
 		ORDER BY t.pinned DESC, t.created_at DESC
 		LIMIT 5
 	`, siteRow.ID); qErr == nil {
 		defer urows.Close()
 		for urows.Next() {
-			var q, cs string
-			if urows.Scan(&q, &cs) == nil {
-				unscoredSamples = append(unscoredSamples, struct{ query, cluster string }{q, cs})
+			var id, cid uuid.UUID
+			var q, cs, cn string
+			if urows.Scan(&id, &cid, &q, &cs, &cn) == nil {
+				unscoredSamples = append(unscoredSamples, struct {
+					id        uuid.UUID
+					clusterID uuid.UUID
+					query     string
+					cluster   string
+					cname     string
+				}{id, cid, q, cs, cn})
 			}
 		}
 	}
 
 	scoredPreview := make([]map[string]any, 0)
 	mockSERP := scoring.MockSERPProvider{}
+	dryRunPool := append([]TopicCandidate(nil), candidates...)
 	for _, u := range unscoredSamples {
 		serpResp, _ := mockSERP.FetchVN(ctx, u.query)
 		eval := scoring.EvaluateTopic(scoring.EvaluateInput{
@@ -799,6 +813,17 @@ func (s *Service) execFullDryRun(ctx context.Context, cfg Settings, logf func(st
 			"cluster": u.cluster,
 			"score":   eval.TotalScore,
 			"bucket":  eval.RoutingBucket,
+		})
+		dryRunPool = append(dryRunPool, TopicCandidate{
+			ID:               u.id,
+			ClusterID:        u.clusterID,
+			ClusterSlug:      u.cluster,
+			ClusterName:      u.cname,
+			CanonicalQueryVI: u.query,
+			OriginalQuestion: u.query,
+			Score:            eval.TotalScore,
+			Status:           "analyzed",
+			GatesPassed:      eval.GatesPassed,
 		})
 		logf("  • [Chấm thử] %d/100 (%s) — «%s»\n", eval.TotalScore, eval.RoutingBucket, truncateStr(u.query, 68))
 	}
@@ -838,7 +863,7 @@ func (s *Service) execFullDryRun(ctx context.Context, cfg Settings, logf func(st
 			"score":   eval.TotalScore,
 			"bucket":  eval.RoutingBucket,
 		})
-		candidates = append(candidates, TopicCandidate{
+		dryRunPool = append(dryRunPool, TopicCandidate{
 			ID:               uuid.New(),
 			ClusterID:        uuid.New(),
 			ClusterSlug:      "email-workspace",
@@ -868,7 +893,7 @@ func (s *Service) execFullDryRun(ctx context.Context, cfg Settings, logf func(st
 	if simSlots == 0 {
 		simSlots = 1 // show what would be selected once a slot opens in dry-run
 	}
-	selected := SelectTopicsPure(cfg, simSlots, quota.DaysSinceLaunch, candidates, existingArticles, clusterTotal, clusterWeek)
+	selected := SelectTopicsPure(cfg, simSlots, quota.DaysSinceLaunch, dryRunPool, existingArticles, clusterTotal, clusterWeek)
 	for i, it := range selected {
 		logf("  ✓ Chọn #%d: [%s] «%s» (điểm %d · cụm %s) — %s\n",
 			i+1, it.Kind, it.Title, it.Score, it.ClusterSlug, it.SelectionReason)
@@ -899,8 +924,19 @@ func (s *Service) execFullDryRun(ctx context.Context, cfg Settings, logf func(st
 	detQA := pipeline.RunDeterministicQA(draftOut.DirectAnswer, draftOut.ScopeLimitations, draftOut.BodyMarkdown, draftOut.References, resOut.Sources)
 	qaProvSummary := "Chưa kiểm tra provider"
 	if s.cliSvc != nil {
-		if resolved, rErr := s.cliSvc.ResolveCrossVendorQAProvider(ctx, "", "", "", ""); rErr == nil {
-			qaProvSummary = fmt.Sprintf("Draft vendor=%s → Cross-vendor QA=%s/%s (vendor=%s)", resolved.DraftVendor, resolved.Spec.ID, resolved.Model, resolved.Vendor)
+		draftProv := s.cliSvc.GetSettings(ctx).DefaultCLIProvider
+		draftModel := ""
+		if views, vErr := s.cliSvc.ListProviders(ctx); vErr == nil {
+			for _, v := range views {
+				if v.ID == draftProv {
+					draftModel = v.DefaultModel
+					break
+				}
+			}
+		}
+		if resolved, rErr := s.cliSvc.ResolveCrossVendorQAProvider(ctx, draftProv, draftModel, "", ""); rErr == nil {
+			qaProvSummary = fmt.Sprintf("Draft=%s/%s (hãng %s) → Cross-vendor QA=%s/%s (hãng %s)",
+				draftProv, draftModel, resolved.DraftVendor, resolved.Spec.ID, resolved.Model, resolved.Vendor)
 		} else {
 			qaProvSummary = "Cảnh báo chéo hãng: " + rErr.Error()
 		}

@@ -431,7 +431,7 @@ func (s *Service) LoadSelectionState(ctx context.Context, siteID uuid.UUID) (
 		       t.pinned, t.skipped, t.blocked, t.update_target_article_id, COALESCE(sa.serp_snapshot_json, '[]'::jsonb)
 		FROM topics t
 		JOIN clusters c ON c.id = t.cluster_id
-		LEFT JOIN topic_seo_analyses sa ON sa.topic_id = t.id
+		LEFT JOIN seo_analyses sa ON sa.topic_id = t.id
 		LEFT JOIN articles a ON a.topic_id = t.id
 		WHERE t.site_id = $1
 		  AND t.status NOT IN ('rejected', 'merged')
@@ -464,7 +464,7 @@ func (s *Service) LoadSelectionState(ctx context.Context, siteID uuid.UUID) (
 		SELECT a.id, a.topic_id, a.cluster_id, a.title, a.slug, COALESCE(t.canonical_query_vi, ''), COALESCE(sa.serp_snapshot_json, '[]'::jsonb)
 		FROM articles a
 		LEFT JOIN topics t ON t.id = a.topic_id
-		LEFT JOIN topic_seo_analyses sa ON sa.topic_id = a.topic_id
+		LEFT JOIN seo_analyses sa ON sa.topic_id = a.topic_id
 		WHERE a.site_id = $1 AND a.rejected_mode = ''
 	`, siteID)
 	if err == nil {
