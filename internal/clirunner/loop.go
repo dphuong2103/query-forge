@@ -34,6 +34,7 @@ type LoopConfig struct {
 	AutoReviseOnQAFail       bool   `json:"auto_revise_on_qa_fail"`
 	MaxQAAutoRevisions       int    `json:"max_qa_auto_revisions"`
 	AllowWebSearchOnRevision bool   `json:"allow_web_search_on_revision"`
+	StageTimeoutMinutes      int    `json:"stage_timeout_minutes"` // 0 = unlimited
 	ResearchPrompt           string `json:"research_prompt"`
 	DraftPrompt              string `json:"draft_prompt"`
 	QAPrompt                 string `json:"qa_prompt"`
@@ -49,6 +50,7 @@ func DefaultLoopConfig() LoopConfig {
 		AutoReviseOnQAFail:       false,
 		MaxQAAutoRevisions:       1,
 		AllowWebSearchOnRevision: true,
+		StageTimeoutMinutes:      0, // unlimited unless admin sets a positive limit
 		ResearchPrompt:           "Ưu tiên tài liệu chính hãng mới nhất (Google Workspace Help, Microsoft Learn, Cloudflare Docs, IETF RFC, Payoneer/Stripe/Etsy Help). Nêu rõ giới hạn kỹ thuật bằng con số cụ thể và khác biệt theo gói dịch vụ.",
 		DraftPrompt:              "Áp dụng skill vietnamizer đã cài (hồ sơ enterprise-technical, card technical-guide): tiếng Việt tự nhiên, trung tính, hướng hành động, không bị động thừa hay dịch sát tiếng Anh; điều kiện trước hành động, mỗi bước một thao tác rõ ràng, có ví dụ cấu hình copy-paste được; giữ nguyên lệnh, nhãn UI, frontmatter và URL.",
 		QAPrompt:                 "Kiểm tra nghiêm tính chính xác kỹ thuật, cú pháp lệnh/DNS, đối chiếu chặt với nguồn chính thức và rà soát lỗi dịch máy/câu gượng theo chuẩn vietnamizer.",
@@ -85,20 +87,22 @@ func (s *Service) GetLoopConfig(ctx context.Context) LoopConfig {
 	}
 	var cfg LoopConfig
 	var maxRev int16
+	var stageTimeout int32
 	err := s.pool.QueryRow(ctx, `
 		SELECT auto_approve_topic, run_research, run_draft, run_qa,
 		       auto_revise_on_qa_fail, max_qa_auto_revisions, allow_web_search_on_revision,
-		       research_prompt, draft_prompt, qa_prompt, revision_prompt
+		       stage_timeout_minutes, research_prompt, draft_prompt, qa_prompt, revision_prompt
 		FROM cli_loop_config WHERE id = 1
 	`).Scan(
 		&cfg.AutoApproveTopic, &cfg.RunResearch, &cfg.RunDraft, &cfg.RunQA,
 		&cfg.AutoReviseOnQAFail, &maxRev, &cfg.AllowWebSearchOnRevision,
-		&cfg.ResearchPrompt, &cfg.DraftPrompt, &cfg.QAPrompt, &cfg.RevisionPrompt,
+		&stageTimeout, &cfg.ResearchPrompt, &cfg.DraftPrompt, &cfg.QAPrompt, &cfg.RevisionPrompt,
 	)
 	if err != nil {
 		return def
 	}
 	cfg.MaxQAAutoRevisions = int(maxRev)
+	cfg.StageTimeoutMinutes = int(stageTimeout)
 	return cfg
 }
 
@@ -109,12 +113,15 @@ func (s *Service) UpdateLoopConfig(ctx context.Context, cfg LoopConfig) (LoopCon
 	if cfg.MaxQAAutoRevisions > 2 {
 		cfg.MaxQAAutoRevisions = 2
 	}
+	if cfg.StageTimeoutMinutes < 0 {
+		cfg.StageTimeoutMinutes = 0
+	}
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO cli_loop_config (
 			id, auto_approve_topic, run_research, run_draft, run_qa,
 			auto_revise_on_qa_fail, max_qa_auto_revisions, allow_web_search_on_revision,
-			research_prompt, draft_prompt, qa_prompt, revision_prompt, updated_at
-		) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW())
+			stage_timeout_minutes, research_prompt, draft_prompt, qa_prompt, revision_prompt, updated_at
+		) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
 		ON CONFLICT (id) DO UPDATE SET
 			auto_approve_topic = EXCLUDED.auto_approve_topic,
 			run_research = EXCLUDED.run_research,
@@ -123,6 +130,7 @@ func (s *Service) UpdateLoopConfig(ctx context.Context, cfg LoopConfig) (LoopCon
 			auto_revise_on_qa_fail = EXCLUDED.auto_revise_on_qa_fail,
 			max_qa_auto_revisions = EXCLUDED.max_qa_auto_revisions,
 			allow_web_search_on_revision = EXCLUDED.allow_web_search_on_revision,
+			stage_timeout_minutes = EXCLUDED.stage_timeout_minutes,
 			research_prompt = EXCLUDED.research_prompt,
 			draft_prompt = EXCLUDED.draft_prompt,
 			qa_prompt = EXCLUDED.qa_prompt,
@@ -131,6 +139,7 @@ func (s *Service) UpdateLoopConfig(ctx context.Context, cfg LoopConfig) (LoopCon
 	`,
 		cfg.AutoApproveTopic, cfg.RunResearch, cfg.RunDraft, cfg.RunQA,
 		cfg.AutoReviseOnQAFail, int16(cfg.MaxQAAutoRevisions), cfg.AllowWebSearchOnRevision,
+		int32(cfg.StageTimeoutMinutes),
 		strings.TrimSpace(cfg.ResearchPrompt), strings.TrimSpace(cfg.DraftPrompt),
 		strings.TrimSpace(cfg.QAPrompt), strings.TrimSpace(cfg.RevisionPrompt),
 	)
@@ -227,7 +236,14 @@ func (s *Service) runCLISync(
 		modelUsed = strings.TrimSpace(effectiveSpec.DefaultModel)
 	}
 
-	stageCtx, stageCancel := context.WithTimeout(ctx, 6*time.Minute)
+	timeoutMins := s.GetLoopConfig(ctx).StageTimeoutMinutes
+	var stageCtx context.Context
+	var stageCancel context.CancelFunc
+	if timeoutMins > 0 {
+		stageCtx, stageCancel = context.WithTimeout(ctx, time.Duration(timeoutMins)*time.Minute)
+	} else {
+		stageCtx, stageCancel = context.WithCancel(ctx)
+	}
 	defer stageCancel()
 
 	args := buildExecArgs(effectiveSpec, cleanPrompt, promptFile, outputFile, modelUsed)
@@ -271,8 +287,8 @@ func (s *Service) runCLISync(
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return "", context.Canceled
 		}
-		if errors.Is(stageCtx.Err(), context.DeadlineExceeded) {
-			return "", errors.New("bước CLI vượt quá thời gian chờ 6 phút (mạng AI có thể bị gián đoạn)")
+		if timeoutMins > 0 && errors.Is(stageCtx.Err(), context.DeadlineExceeded) {
+			return "", fmt.Errorf("bước CLI vượt quá thời gian chờ %d phút (có thể tăng hoặc để trống = không giới hạn tại /admin/cli)", timeoutMins)
 		}
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return "", fmt.Errorf("quá thời gian chờ CLI (%s)", s.timeout)
@@ -355,8 +371,8 @@ func (s *Service) StartE2ERun(ctx context.Context, topicID uuid.UUID, providerID
 	}
 	_ = json.Unmarshal(rawStages, &run.Stages)
 
-	// Allow generous timeout for multi-stage E2E (3-4 CLI invocations)
-	e2eCtx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	// Unlimited outer E2E context; per-stage timeout is governed by cfg.StageTimeoutMinutes (0 = unlimited).
+	e2eCtx, cancel := context.WithCancel(context.Background())
 	s.mu.Lock()
 	s.activeE2E[runID] = cancel
 	s.mu.Unlock()
@@ -507,7 +523,7 @@ func (s *Service) ResumeE2ERun(ctx context.Context, prevRunID uuid.UUID, provide
 	}
 	_ = json.Unmarshal(rawStages, &run.Stages)
 
-	e2eCtx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	e2eCtx, cancel := context.WithCancel(context.Background())
 	s.mu.Lock()
 	s.activeE2E[runID] = cancel
 	s.mu.Unlock()
@@ -923,7 +939,13 @@ func (s *Service) StartArticleRevision(
 		return CLIRun{}, err
 	}
 
-	runCtx, cancel := context.WithTimeout(context.Background(), s.timeout)
+	var runCtx context.Context
+	var cancel context.CancelFunc
+	if cfg.StageTimeoutMinutes > 0 {
+		runCtx, cancel = context.WithTimeout(context.Background(), time.Duration(cfg.StageTimeoutMinutes)*time.Minute)
+	} else {
+		runCtx, cancel = context.WithCancel(context.Background())
+	}
 	s.mu.Lock()
 	s.activeRuns[runID] = cancel
 	s.mu.Unlock()

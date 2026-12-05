@@ -533,7 +533,14 @@ func (s *Service) StartRun(ctx context.Context, handoffJobID uuid.UUID, provider
 		return CLIRun{}, err
 	}
 
-	runCtx, cancel := context.WithTimeout(context.Background(), s.timeout)
+	timeoutMins := s.GetLoopConfig(ctx).StageTimeoutMinutes
+	var runCtx context.Context
+	var cancel context.CancelFunc
+	if timeoutMins > 0 {
+		runCtx, cancel = context.WithTimeout(context.Background(), time.Duration(timeoutMins)*time.Minute)
+	} else {
+		runCtx, cancel = context.WithCancel(context.Background())
+	}
 	s.mu.Lock()
 	s.activeRuns[runID] = cancel
 	s.mu.Unlock()

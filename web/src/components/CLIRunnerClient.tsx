@@ -50,6 +50,7 @@ export interface LoopConfigView {
   auto_revise_on_qa_fail: boolean;
   max_qa_auto_revisions: number;
   allow_web_search_on_revision: boolean;
+  stage_timeout_minutes: number;
   research_prompt: string;
   draft_prompt: string;
   qa_prompt: string;
@@ -64,6 +65,7 @@ const FALLBACK_LOOP_CONFIG: LoopConfigView = {
   auto_revise_on_qa_fail: false,
   max_qa_auto_revisions: 1,
   allow_web_search_on_revision: true,
+  stage_timeout_minutes: 0,
   research_prompt: "",
   draft_prompt: "",
   qa_prompt: "",
@@ -766,26 +768,57 @@ export default function CLIRunnerClient({
               ))}
             </div>
 
-            {loopCfg.auto_revise_on_qa_fail && (
-              <label className="flex items-center gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-4 text-xs">
+              <label className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">
-                  Số lần tự sửa tối đa khi QA chưa đạt (0–2):
+                  Giới hạn thời gian mỗi bước AI (phút):
                 </span>
                 <input
                   type="number"
                   min={0}
-                  max={2}
-                  value={loopCfg.max_qa_auto_revisions}
-                  onChange={(e) =>
+                  max={240}
+                  value={
+                    loopCfg.stage_timeout_minutes > 0
+                      ? loopCfg.stage_timeout_minutes
+                      : ""
+                  }
+                  placeholder="Không giới hạn"
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const parsed = raw === "" ? 0 : Math.max(0, Number(raw) || 0);
                     setLoopCfg((prev) => ({
                       ...prev,
-                      max_qa_auto_revisions: Number(e.target.value),
-                    }))
-                  }
-                  className="w-16 rounded border border-light-admin-border px-2 py-1 font-code text-right"
+                      stage_timeout_minutes: parsed,
+                    }));
+                  }}
+                  className="w-36 rounded border border-light-admin-border px-2.5 py-1 font-code"
                 />
+                <span className="text-[11px] text-light-admin-on-surface-variant">
+                  (Để trống hoặc 0 = Không giới hạn thời gian)
+                </span>
               </label>
-            )}
+
+              {loopCfg.auto_revise_on_qa_fail && (
+                <label className="flex items-center gap-2">
+                  <span className="font-medium">
+                    Số lần tự sửa tối đa khi QA chưa đạt (0–2):
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={2}
+                    value={loopCfg.max_qa_auto_revisions}
+                    onChange={(e) =>
+                      setLoopCfg((prev) => ({
+                        ...prev,
+                        max_qa_auto_revisions: Number(e.target.value),
+                      }))
+                    }
+                    className="w-16 rounded border border-light-admin-border px-2 py-1 font-code text-right"
+                  />
+                </label>
+              )}
+            </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <label className="flex flex-col gap-1">
