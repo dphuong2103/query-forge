@@ -35,6 +35,7 @@ type LoopConfig struct {
 	MaxQAAutoRevisions       int    `json:"max_qa_auto_revisions"`
 	AllowWebSearchOnRevision bool   `json:"allow_web_search_on_revision"`
 	StageTimeoutMinutes      int    `json:"stage_timeout_minutes"` // 0 = unlimited
+	MaxConcurrentRuns        int    `json:"max_concurrent_runs"`   // 1..10 (default 3)
 	ResearchPrompt           string `json:"research_prompt"`
 	DraftPrompt              string `json:"draft_prompt"`
 	QAPrompt                 string `json:"qa_prompt"`
@@ -51,6 +52,7 @@ func DefaultLoopConfig() LoopConfig {
 		MaxQAAutoRevisions:       1,
 		AllowWebSearchOnRevision: true,
 		StageTimeoutMinutes:      0, // unlimited unless admin sets a positive limit
+		MaxConcurrentRuns:        3,
 		ResearchPrompt:           "Ưu tiên tài liệu chính hãng mới nhất (Google Workspace Help, Microsoft Learn, Cloudflare Docs, IETF RFC, Payoneer/Stripe/Etsy Help). Nêu rõ giới hạn kỹ thuật bằng con số cụ thể và khác biệt theo gói dịch vụ.",
 		DraftPrompt:              "Áp dụng skill vietnamizer đã cài (hồ sơ enterprise-technical, card technical-guide): tiếng Việt tự nhiên, trung tính, hướng hành động, không bị động thừa hay dịch sát tiếng Anh; điều kiện trước hành động, mỗi bước một thao tác rõ ràng, có ví dụ cấu hình copy-paste được; giữ nguyên lệnh, nhãn UI, frontmatter và URL.",
 		QAPrompt:                 "Kiểm tra nghiêm tính chính xác kỹ thuật, cú pháp lệnh/DNS, đối chiếu chặt với nguồn chính thức và rà soát lỗi dịch máy/câu gượng theo chuẩn vietnamizer.",
@@ -86,23 +88,29 @@ func (s *Service) GetLoopConfig(ctx context.Context) LoopConfig {
 		return def
 	}
 	var cfg LoopConfig
-	var maxRev int16
+	var maxRev, maxConc int16
 	var stageTimeout int32
 	err := s.pool.QueryRow(ctx, `
 		SELECT auto_approve_topic, run_research, run_draft, run_qa,
 		       auto_revise_on_qa_fail, max_qa_auto_revisions, allow_web_search_on_revision,
-		       stage_timeout_minutes, research_prompt, draft_prompt, qa_prompt, revision_prompt
+		       stage_timeout_minutes, max_concurrent_runs,
+		       research_prompt, draft_prompt, qa_prompt, revision_prompt
 		FROM cli_loop_config WHERE id = 1
 	`).Scan(
 		&cfg.AutoApproveTopic, &cfg.RunResearch, &cfg.RunDraft, &cfg.RunQA,
 		&cfg.AutoReviseOnQAFail, &maxRev, &cfg.AllowWebSearchOnRevision,
-		&stageTimeout, &cfg.ResearchPrompt, &cfg.DraftPrompt, &cfg.QAPrompt, &cfg.RevisionPrompt,
+		&stageTimeout, &maxConc,
+		&cfg.ResearchPrompt, &cfg.DraftPrompt, &cfg.QAPrompt, &cfg.RevisionPrompt,
 	)
 	if err != nil {
 		return def
 	}
 	cfg.MaxQAAutoRevisions = int(maxRev)
 	cfg.StageTimeoutMinutes = int(stageTimeout)
+	if maxConc < 1 {
+		maxConc = 3
+	}
+	cfg.MaxConcurrentRuns = int(maxConc)
 	return cfg
 }
 
@@ -116,12 +124,19 @@ func (s *Service) UpdateLoopConfig(ctx context.Context, cfg LoopConfig) (LoopCon
 	if cfg.StageTimeoutMinutes < 0 {
 		cfg.StageTimeoutMinutes = 0
 	}
+	if cfg.MaxConcurrentRuns < 1 {
+		cfg.MaxConcurrentRuns = 1
+	}
+	if cfg.MaxConcurrentRuns > 10 {
+		cfg.MaxConcurrentRuns = 10
+	}
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO cli_loop_config (
 			id, auto_approve_topic, run_research, run_draft, run_qa,
 			auto_revise_on_qa_fail, max_qa_auto_revisions, allow_web_search_on_revision,
-			stage_timeout_minutes, research_prompt, draft_prompt, qa_prompt, revision_prompt, updated_at
-		) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
+			stage_timeout_minutes, max_concurrent_runs,
+			research_prompt, draft_prompt, qa_prompt, revision_prompt, updated_at
+		) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())
 		ON CONFLICT (id) DO UPDATE SET
 			auto_approve_topic = EXCLUDED.auto_approve_topic,
 			run_research = EXCLUDED.run_research,
@@ -131,6 +146,7 @@ func (s *Service) UpdateLoopConfig(ctx context.Context, cfg LoopConfig) (LoopCon
 			max_qa_auto_revisions = EXCLUDED.max_qa_auto_revisions,
 			allow_web_search_on_revision = EXCLUDED.allow_web_search_on_revision,
 			stage_timeout_minutes = EXCLUDED.stage_timeout_minutes,
+			max_concurrent_runs = EXCLUDED.max_concurrent_runs,
 			research_prompt = EXCLUDED.research_prompt,
 			draft_prompt = EXCLUDED.draft_prompt,
 			qa_prompt = EXCLUDED.qa_prompt,
@@ -139,7 +155,7 @@ func (s *Service) UpdateLoopConfig(ctx context.Context, cfg LoopConfig) (LoopCon
 	`,
 		cfg.AutoApproveTopic, cfg.RunResearch, cfg.RunDraft, cfg.RunQA,
 		cfg.AutoReviseOnQAFail, int16(cfg.MaxQAAutoRevisions), cfg.AllowWebSearchOnRevision,
-		int32(cfg.StageTimeoutMinutes),
+		int32(cfg.StageTimeoutMinutes), int16(cfg.MaxConcurrentRuns),
 		strings.TrimSpace(cfg.ResearchPrompt), strings.TrimSpace(cfg.DraftPrompt),
 		strings.TrimSpace(cfg.QAPrompt), strings.TrimSpace(cfg.RevisionPrompt),
 	)
@@ -162,13 +178,19 @@ func (s *Service) resolveProviderForLoop(ctx context.Context, requestedID string
 	if id != "" {
 		for _, v := range views {
 			if v.ID == id {
+				if v.IsHTTPAPI() {
+					if !v.Authenticated {
+						return ProviderSpec{}, "", fmt.Errorf("chưa nhập API Key cho %s tại /admin/cli", v.DisplayName)
+					}
+					return v.ProviderSpec, "", nil
+				}
 				if !v.Installed {
 					return ProviderSpec{}, "", fmt.Errorf("CLI %s chưa được cài đặt trên máy chủ", v.DisplayName)
 				}
 				return v.ProviderSpec, v.BinaryPath, nil
 			}
 		}
-		return ProviderSpec{}, "", fmt.Errorf("không tìm thấy CLI %q", id)
+		return ProviderSpec{}, "", fmt.Errorf("không tìm thấy AI provider %q", id)
 	}
 	for _, v := range views {
 		if v.Enabled && v.Installed && v.Authenticated {
@@ -176,15 +198,15 @@ func (s *Service) resolveProviderForLoop(ctx context.Context, requestedID string
 		}
 	}
 	for _, v := range views {
-		if v.Enabled && v.Installed {
+		if v.Enabled && v.Installed && !v.IsHTTPAPI() {
 			return v.ProviderSpec, v.BinaryPath, nil
 		}
 	}
-	return ProviderSpec{}, "", errors.New("chưa có AI CLI nào được cài đặt/đăng nhập (vào mục AI CLI & Đăng nhập trước)")
+	return ProviderSpec{}, "", errors.New("chưa có AI API hoặc AI CLI nào được kết nối — vào /admin/cli nhập API Key (OpenRouter / OpenAI / Google AI Studio / DeepSeek) hoặc đăng nhập CLI trước")
 }
 
-// runCLISync executes a single CLI invocation safely (serialized via runSem)
-// and streams live log output to onLog.
+// runCLISync executes a single CLI or HTTP API invocation safely (respecting
+// configurable parallel concurrency and timeout) and streams progress to logSink.
 func (s *Service) runCLISync(
 	ctx context.Context,
 	spec ProviderSpec,
@@ -195,12 +217,15 @@ func (s *Service) runCLISync(
 	logSink *cappedLogBuffer,
 	onFlush func(string),
 ) (string, error) {
-	select {
-	case s.runSem <- struct{}{}:
-		defer func() { <-s.runSem }()
-	case <-ctx.Done():
-		return "", ctx.Err()
+	if spec.IsHTTPAPI() {
+		return s.runHTTPAPISync(ctx, spec, modelOverride, prompt, allowWebSearch, logSink, onFlush)
 	}
+
+	release, err := s.acquireSlot(ctx, false)
+	if err != nil {
+		return "", err
+	}
+	defer release()
 
 	absHome, err := EnsureCLIHome(s.cliHome)
 	if err != nil {

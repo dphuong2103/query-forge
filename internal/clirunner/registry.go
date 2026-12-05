@@ -19,6 +19,8 @@ import (
 type ProviderSpec struct {
 	ID              string            `json:"id"`
 	DisplayName     string            `json:"display_name"`
+	Transport       string            `json:"transport,omitempty"` // cli (default) | http_api
+	APIBaseURL      string            `json:"api_base_url,omitempty"`
 	BinaryName      string            `json:"binary_name"`
 	InstallHint     string            `json:"install_hint"`
 	IsBuiltin       bool              `json:"is_builtin"`
@@ -36,6 +38,10 @@ type ProviderSpec struct {
 	Notes           string            `json:"notes"`
 	SavedEnvKeys    []string          `json:"saved_env_keys,omitempty"`
 	SavedEnv        map[string]string `json:"-"`
+}
+
+func (p ProviderSpec) IsHTTPAPI() bool {
+	return strings.EqualFold(strings.TrimSpace(p.Transport), "http_api")
 }
 
 // ProviderStatusView is returned to the Admin UI (never exposes secret values).
@@ -60,6 +66,62 @@ var (
 // OpenCode, GitHub Copilot, Aider). Admins can also register custom CLIs.
 func BuiltinProviders() []ProviderSpec {
 	return []ProviderSpec{
+		{
+			ID:           "openrouter",
+			DisplayName:  "OpenRouter API (Đa model · Chạy song song)",
+			Transport:    "http_api",
+			APIBaseURL:   "https://openrouter.ai/api/v1",
+			BinaryName:   "openrouter-api",
+			IsBuiltin:    true,
+			Enabled:      true,
+			DefaultModel: "openai/gpt-5",
+			OutputMode:   "stdout",
+			TokenEnvKeys: []string{"OPENROUTER_API_KEY"},
+			AuthHint:     "Lấy key tại openrouter.ai/keys (bắt đầu bằng sk-or-v1-...), nhấn «Nhập API Key & Model» rồi dán vào biến OPENROUTER_API_KEY. Hỗ trợ chạy nhiều chủ đề song song, tự bật :online tìm web ở bước Nghiên cứu và tự ghi chi phí thực tế.",
+			Notes:        "1 API Key dùng được GPT-5, GPT-5 Mini, GPT-4.1, Claude, Gemini, DeepSeek, Perplexity.",
+		},
+		{
+			ID:           "openai_api",
+			DisplayName:  "OpenAI API trực tiếp (ChatGPT · Chạy song song)",
+			Transport:    "http_api",
+			APIBaseURL:   "https://api.openai.com/v1",
+			BinaryName:   "openai-api",
+			IsBuiltin:    true,
+			Enabled:      true,
+			DefaultModel: "gpt-5",
+			OutputMode:   "stdout",
+			TokenEnvKeys: []string{"OPENAI_API_KEY"},
+			AuthHint:     "Lấy key tại platform.openai.com/api-keys (bắt đầu bằng sk-...), dán vào biến OPENAI_API_KEY. Tự bật web_search_preview ở bước Nghiên cứu và hỗ trợ chạy song song nhiều bài.",
+			Notes:        "Gọi thẳng API chính hãng OpenAI (không qua trung gian).",
+		},
+		{
+			ID:           "gemini_api",
+			DisplayName:  "Google AI Studio API (Gemini · Có Free Tier)",
+			Transport:    "http_api",
+			APIBaseURL:   "https://generativelanguage.googleapis.com/v1beta",
+			BinaryName:   "gemini-api",
+			IsBuiltin:    true,
+			Enabled:      true,
+			DefaultModel: "gemini-2.5-flash",
+			OutputMode:   "stdout",
+			TokenEnvKeys: []string{"GEMINI_API_KEY"},
+			AuthHint:     "Lấy key miễn phí tại aistudio.google.com/apikey (bắt đầu bằng AIza...), dán vào biến GEMINI_API_KEY. Tích hợp sẵn Google Search Grounding cực mạnh cho bước Nghiên cứu.",
+			Notes:        "Có gói Free Tier cho dòng Flash; hỗ trợ Google Search Grounding và chạy song song.",
+		},
+		{
+			ID:           "deepseek_api",
+			DisplayName:  "DeepSeek API trực tiếp (Siêu tiết kiệm)",
+			Transport:    "http_api",
+			APIBaseURL:   "https://api.deepseek.com/v1",
+			BinaryName:   "deepseek-api",
+			IsBuiltin:    true,
+			Enabled:      true,
+			DefaultModel: "deepseek-chat",
+			OutputMode:   "stdout",
+			TokenEnvKeys: []string{"DEEPSEEK_API_KEY"},
+			AuthHint:     "Lấy key tại platform.deepseek.com/api_keys, dán vào biến DEEPSEEK_API_KEY. Chi phí cực thấp (~300–2.000đ/bài); lưu ý DeepSeek chưa có web search tích hợp sẵn.",
+			Notes:        "Phù hợp viết bản nháp, sửa bài hoặc QA siêu tiết kiệm.",
+		},
 		{
 			ID:              "codex",
 			DisplayName:     "OpenAI Codex CLI",
@@ -401,10 +463,13 @@ func ValidateCustomProvider(spec ProviderSpec) error {
 func DetectProviderStatus(ctx context.Context, cliHome string, spec ProviderSpec) ProviderStatusView {
 	view := ProviderStatusView{
 		ProviderSpec:    spec,
-		SupportsPTYAuth: len(spec.LoginArgs) > 0,
+		SupportsPTYAuth: !spec.IsHTTPAPI() && len(spec.LoginArgs) > 0,
 	}
 
-	if path, err := exec.LookPath(spec.BinaryName); err == nil {
+	if spec.IsHTTPAPI() {
+		view.Installed = true
+		view.Version = "HTTP API"
+	} else if path, err := exec.LookPath(spec.BinaryName); err == nil {
 		view.Installed = true
 		view.BinaryPath = path
 		vCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
@@ -536,6 +601,25 @@ var (
 func SuggestedModelsForProvider(ctx context.Context, binaryPath string, spec ProviderSpec) []string {
 	var models []string
 	switch spec.ID {
+	case "openrouter":
+		models = []string{
+			"openai/gpt-5",
+			"openai/gpt-5-mini",
+			"openai/gpt-4.1",
+			"openai/gpt-4o",
+			"anthropic/claude-sonnet-4.5",
+			"anthropic/claude-opus-4.5",
+			"google/gemini-2.5-pro",
+			"google/gemini-2.5-flash",
+			"deepseek/deepseek-chat",
+			"perplexity/sonar-pro",
+		}
+	case "openai_api":
+		models = []string{"gpt-5", "gpt-5-mini", "gpt-4.1", "gpt-4.1-mini", "gpt-4o"}
+	case "gemini_api":
+		models = []string{"gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite"}
+	case "deepseek_api":
+		models = []string{"deepseek-chat", "deepseek-reasoner"}
 	case "antigravity":
 		if binaryPath != "" {
 			mCtx, cancel := context.WithTimeout(ctx, 3*time.Second)

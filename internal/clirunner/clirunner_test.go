@@ -77,15 +77,26 @@ func TestValidateCustomProviderRejectsShellInjection(t *testing.T) {
 	}
 }
 
+func findBuiltinByID(t *testing.T, id string) ProviderSpec {
+	t.Helper()
+	for _, p := range BuiltinProviders() {
+		if p.ID == id {
+			return p
+		}
+	}
+	t.Fatalf("builtin provider %q not found", id)
+	return ProviderSpec{}
+}
+
 func TestBuildExecArgsInjectsModelAndPlaceholders(t *testing.T) {
-	codex := BuiltinProviders()[0]
+	codex := findBuiltinByID(t, "codex")
 	args := buildExecArgs(codex, "hello", "/tmp/p.md", "/tmp/o.txt", "o3")
 	joined := strings.Join(args, " ")
 	if !strings.Contains(joined, "exec -m o3") || !strings.Contains(joined, `web_search="live"`) || !strings.Contains(joined, "/tmp/o.txt") {
 		t.Fatalf("unexpected codex args: %v", args)
 	}
 
-	claude := BuiltinProviders()[1]
+	claude := findBuiltinByID(t, "claude")
 	cArgs := buildExecArgs(claude, "hello", "/tmp/p.md", "/tmp/o.txt", "claude-sonnet-4-5")
 	if cArgs[0] != "--model" || cArgs[1] != "claude-sonnet-4-5" {
 		t.Fatalf("unexpected claude args: %v", cArgs)

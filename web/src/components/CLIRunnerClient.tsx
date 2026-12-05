@@ -6,6 +6,8 @@ import Link from "next/link";
 export interface CLIProviderView {
   id: string;
   display_name: string;
+  transport?: string;
+  api_base_url?: string;
   binary_name: string;
   install_hint: string;
   is_builtin: boolean;
@@ -51,6 +53,7 @@ export interface LoopConfigView {
   max_qa_auto_revisions: number;
   allow_web_search_on_revision: boolean;
   stage_timeout_minutes: number;
+  max_concurrent_runs: number;
   research_prompt: string;
   draft_prompt: string;
   qa_prompt: string;
@@ -66,6 +69,7 @@ const FALLBACK_LOOP_CONFIG: LoopConfigView = {
   max_qa_auto_revisions: 1,
   allow_web_search_on_revision: true,
   stage_timeout_minutes: 0,
+  max_concurrent_runs: 3,
   research_prompt: "",
   draft_prompt: "",
   qa_prompt: "",
@@ -771,6 +775,29 @@ export default function CLIRunnerClient({
             <div className="flex flex-wrap items-center gap-4 text-xs">
               <label className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">
+                  Số bài chạy song song tối đa (1–10):
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={loopCfg.max_concurrent_runs || 3}
+                  onChange={(e) => {
+                    const n = Math.min(10, Math.max(1, Number(e.target.value) || 1));
+                    setLoopCfg((prev) => ({
+                      ...prev,
+                      max_concurrent_runs: n,
+                    }));
+                  }}
+                  className="w-16 rounded border border-light-admin-border px-2 py-1 font-code text-right"
+                />
+                <span className="text-[11px] text-light-admin-on-surface-variant">
+                  (API trực tiếp chạy tối đa 10 luồng; CLI tối đa 3 luồng)
+                </span>
+              </label>
+
+              <label className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">
                   Giới hạn thời gian mỗi bước AI (phút):
                 </span>
                 <input
@@ -1255,202 +1282,263 @@ export default function CLIRunnerClient({
           </section>
         )}
 
-        {/* Providers Grid */}
-        <section className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
-          {providers.map((p) => (
-            <article
-              key={p.id}
-              className="bg-light-surface-card border border-light-admin-border rounded-lg p-gutter-md flex flex-col justify-between gap-3"
-            >
-              <div className="flex flex-col gap-2">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h2 className="font-headline text-base font-semibold">
-                      {p.display_name}
-                    </h2>
-                    <div className="font-code text-[11px] text-light-admin-on-surface-variant">
-                      {p.binary_name}
-                      {p.version ? ` · ${p.version}` : ""}
-                      {p.default_model ? ` · model: ${p.default_model}` : ""}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 text-[11px] font-code">
-                    <span
-                      className={`px-2 py-0.5 rounded-full font-semibold ${
-                        p.installed
-                          ? "bg-success-container text-on-success-container"
-                          : "bg-light-admin-surface text-light-admin-on-surface-variant border border-light-admin-border"
-                      }`}
-                    >
-                      {p.installed ? "Đã cài đặt" : "Chưa cài"}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full font-semibold ${
-                        p.authenticated
-                          ? "bg-primary-container text-on-primary-container"
-                          : "bg-amber-container text-on-amber-container"
-                      }`}
-                    >
-                      {p.authenticated
-                        ? `Đã đăng nhập (${p.auth_source})`
-                        : "Chưa đăng nhập"}
-                    </span>
-                  </div>
-                </div>
-
-                <p className="text-xs text-light-admin-on-surface-variant leading-relaxed">
-                  {p.auth_hint}
+        {/* Providers Grid — split cleanly into Direct HTTP APIs (parallel) and Local CLIs */}
+        {(
+          [
+            {
+              key: "http_api",
+              title: "⚡ AI API trực tiếp (OpenRouter, OpenAI, Google AI Studio, DeepSeek)",
+              subtitle:
+                "Chạy song song nhiều chủ đề cùng lúc, không lo lỗi đăng nhập OAuth, tự bật tìm web ở bước Nghiên cứu và tự ghi chi phí thực tế vào /admin/costs.",
+              items: providers.filter((p) => p.transport === "http_api"),
+            },
+            {
+              key: "cli",
+              title: "💻 AI CLI trên máy chủ (Codex, Claude Code, Antigravity agy, ...)",
+              subtitle:
+                "Dùng trực tiếp gói thuê bao sẵn có (ChatGPT Plus/Pro, Claude Pro/Max, Google Antigravity) — 0đ phí API phát sinh.",
+              items: providers.filter((p) => p.transport !== "http_api"),
+            },
+          ] as const
+        ).map((group) =>
+          group.items.length === 0 ? null : (
+            <section key={group.key} className="flex flex-col gap-3">
+              <div className="flex flex-col gap-0.5">
+                <h2 className="font-headline text-base font-semibold">
+                  {group.title}
+                </h2>
+                <p className="text-xs text-light-admin-on-surface-variant">
+                  {group.subtitle}
                 </p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+                {group.items.map((p) => {
+                  const isAPI = p.transport === "http_api";
+                  return (
+                    <article
+                      key={p.id}
+                      className="bg-light-surface-card border border-light-admin-border rounded-lg p-gutter-md flex flex-col justify-between gap-3"
+                    >
+                      <div className="flex flex-col gap-2">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <h3 className="font-headline text-base font-semibold">
+                              {p.display_name}
+                            </h3>
+                            <div className="font-code text-[11px] text-light-admin-on-surface-variant">
+                              {isAPI
+                                ? p.api_base_url || "HTTP API"
+                                : p.binary_name}
+                              {!isAPI && p.version ? ` · ${p.version}` : ""}
+                              {p.default_model
+                                ? ` · model: ${p.default_model}`
+                                : ""}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5 text-[11px] font-code">
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-semibold ${
+                                p.installed
+                                  ? "bg-success-container text-on-success-container"
+                                  : "bg-light-admin-surface text-light-admin-on-surface-variant border border-light-admin-border"
+                              }`}
+                            >
+                              {isAPI
+                                ? "HTTP API"
+                                : p.installed
+                                  ? "Đã cài đặt"
+                                  : "Chưa cài"}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-semibold ${
+                                p.authenticated
+                                  ? "bg-primary-container text-on-primary-container"
+                                  : "bg-amber-container text-on-amber-container"
+                              }`}
+                            >
+                              {p.authenticated
+                                ? isAPI
+                                  ? `Đã nhập Key (${p.auth_source})`
+                                  : `Đã đăng nhập (${p.auth_source})`
+                                : isAPI
+                                  ? "Chưa nhập Key"
+                                  : "Chưa đăng nhập"}
+                            </span>
+                          </div>
+                        </div>
 
-                {!p.installed && p.install_hint && (
-                  <div className="text-[11px] font-code bg-light-admin-surface border border-light-admin-border rounded px-2.5 py-1.5 text-light-admin-on-surface-variant">
-                    Cài trên server: {p.install_hint}
-                  </div>
-                )}
+                        <p className="text-xs text-light-admin-on-surface-variant leading-relaxed">
+                          {p.auth_hint}
+                        </p>
 
-                {p.saved_env_keys && p.saved_env_keys.length > 0 && (
-                  <div className="text-[11px] text-light-admin-on-surface-variant">
-                    Đã lưu key:{" "}
-                    <code className="font-code">
-                      {p.saved_env_keys.join(", ")}
-                    </code>
-                  </div>
-                )}
-
-                {/* Inline per-provider model picker */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs">
-                  <span className="text-[11px] font-medium text-light-admin-on-surface-variant">
-                    Model:
-                  </span>
-                  {(() => {
-                    const avail = p.available_models || [];
-                    const draftVal = modelDrafts[p.id] ?? p.default_model ?? "";
-                    const isCustom =
-                      Boolean(customModelMode[p.id]) ||
-                      (draftVal !== "" && !avail.includes(draftVal));
-                    const dirty = draftVal.trim() !== (p.default_model || "");
-                    return (
-                      <>
-                        {!isCustom && avail.length > 0 ? (
-                          <select
-                            value={draftVal}
-                            onChange={(e) => {
-                              if (e.target.value === "__custom__") {
-                                setCustomModelMode((prev) => ({
-                                  ...prev,
-                                  [p.id]: true,
-                                }));
-                                return;
-                              }
-                              setModelDrafts((prev) => ({
-                                ...prev,
-                                [p.id]: e.target.value,
-                              }));
-                            }}
-                            className="flex-1 min-w-[160px] rounded border border-light-admin-border bg-light-admin-surface px-2 py-1 font-code text-[11px]"
-                          >
-                            <option value="">Mặc định của CLI</option>
-                            {avail.map((m) => (
-                              <option key={m} value={m}>
-                                {m}
-                              </option>
-                            ))}
-                            <option value="__custom__">
-                              + Nhập tên model tùy chỉnh...
-                            </option>
-                          </select>
-                        ) : (
-                          <input
-                            value={draftVal}
-                            onChange={(e) =>
-                              setModelDrafts((prev) => ({
-                                ...prev,
-                                [p.id]: e.target.value,
-                              }))
-                            }
-                            placeholder="Nhập tên model (để trống = mặc định)"
-                            className="flex-1 min-w-[160px] rounded border border-light-admin-border bg-light-admin-surface px-2 py-1 font-code text-[11px]"
-                          />
+                        {!p.installed && p.install_hint && (
+                          <div className="text-[11px] font-code bg-light-admin-surface border border-light-admin-border rounded px-2.5 py-1.5 text-light-admin-on-surface-variant">
+                            Cài trên server: {p.install_hint}
+                          </div>
                         )}
-                        {isCustom && avail.length > 0 && (
+
+                        {p.saved_env_keys && p.saved_env_keys.length > 0 && (
+                          <div className="text-[11px] text-light-admin-on-surface-variant">
+                            Đã lưu key:{" "}
+                            <code className="font-code">
+                              {p.saved_env_keys.join(", ")}
+                            </code>
+                          </div>
+                        )}
+
+                        {/* Inline per-provider model picker */}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs">
+                          <span className="text-[11px] font-medium text-light-admin-on-surface-variant">
+                            Model:
+                          </span>
+                          {(() => {
+                            const avail = p.available_models || [];
+                            const draftVal =
+                              modelDrafts[p.id] ?? p.default_model ?? "";
+                            const isCustom =
+                              Boolean(customModelMode[p.id]) ||
+                              (draftVal !== "" && !avail.includes(draftVal));
+                            const dirty =
+                              draftVal.trim() !== (p.default_model || "");
+                            return (
+                              <>
+                                {!isCustom && avail.length > 0 ? (
+                                  <select
+                                    value={draftVal}
+                                    onChange={(e) => {
+                                      if (e.target.value === "__custom__") {
+                                        setCustomModelMode((prev) => ({
+                                          ...prev,
+                                          [p.id]: true,
+                                        }));
+                                        return;
+                                      }
+                                      setModelDrafts((prev) => ({
+                                        ...prev,
+                                        [p.id]: e.target.value,
+                                      }));
+                                    }}
+                                    className="flex-1 min-w-[160px] rounded border border-light-admin-border bg-light-admin-surface px-2 py-1 font-code text-[11px]"
+                                  >
+                                    {!isAPI && (
+                                      <option value="">Mặc định của CLI</option>
+                                    )}
+                                    {avail.map((m) => (
+                                      <option key={m} value={m}>
+                                        {m}
+                                      </option>
+                                    ))}
+                                    <option value="__custom__">
+                                      + Nhập tên model tùy chỉnh...
+                                    </option>
+                                  </select>
+                                ) : (
+                                  <input
+                                    value={draftVal}
+                                    onChange={(e) =>
+                                      setModelDrafts((prev) => ({
+                                        ...prev,
+                                        [p.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder="Nhập tên model (VD: openai/gpt-5)"
+                                    className="flex-1 min-w-[160px] rounded border border-light-admin-border bg-light-admin-surface px-2 py-1 font-code text-[11px]"
+                                  />
+                                )}
+                                {isCustom && avail.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setCustomModelMode((prev) => ({
+                                        ...prev,
+                                        [p.id]: false,
+                                      }))
+                                    }
+                                    className="px-1.5 py-1 rounded border border-light-admin-border text-[10px]"
+                                    title="Chọn từ danh sách gợi ý"
+                                  >
+                                    Danh sách
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={busyId === p.id || !dirty}
+                                  onClick={() => saveProviderModel(p, draftVal)}
+                                  className="px-2.5 py-1 rounded border border-primary text-primary text-[11px] font-medium disabled:opacity-40"
+                                >
+                                  Lưu model
+                                </button>
+                              </>
+                            );
+                          })()}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-light-admin-border pt-3 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {p.supports_pty_auth && (
+                            <button
+                              type="button"
+                              disabled={!p.installed || busyId === p.id}
+                              onClick={() => startInteractiveAuth(p)}
+                              className="px-3 py-1.5 rounded bg-primary text-on-primary font-semibold disabled:opacity-40"
+                            >
+                              {busyId === p.id
+                                ? "Đang mở..."
+                                : p.authenticated
+                                  ? "Đăng nhập lại (OAuth)"
+                                  : "Đăng nhập (Device / OAuth)"}
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() =>
-                              setCustomModelMode((prev) => ({
-                                ...prev,
-                                [p.id]: false,
-                              }))
+                            onClick={() => {
+                              openCredPanel(p);
+                              window.scrollTo({ top: 320, behavior: "smooth" });
+                            }}
+                            className={
+                              isAPI
+                                ? "px-3 py-1.5 rounded bg-primary text-on-primary font-semibold"
+                                : "px-3 py-1.5 rounded border border-light-admin-border hover:border-primary font-medium"
                             }
-                            className="px-1.5 py-1 rounded border border-light-admin-border text-[10px]"
-                            title="Chọn từ danh sách gợi ý"
                           >
-                            Danh sách
+                            {isAPI
+                              ? p.authenticated
+                                ? "Đổi API Key & Model"
+                                : "Nhập API Key & Model"
+                              : "Token / JSON / Model"}
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={busyId === p.id || !dirty}
-                          onClick={() => saveProviderModel(p, draftVal)}
-                          className="px-2.5 py-1 rounded border border-primary text-primary text-[11px] font-medium disabled:opacity-40"
-                        >
-                          Lưu model
-                        </button>
-                      </>
-                    );
-                  })()}
-                </div>
-              </div>
+                        </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-light-admin-border pt-3 text-xs">
-                <div className="flex flex-wrap items-center gap-2">
-                  {p.supports_pty_auth && (
-                    <button
-                      type="button"
-                      disabled={!p.installed || busyId === p.id}
-                      onClick={() => startInteractiveAuth(p)}
-                      className="px-3 py-1.5 rounded bg-primary text-on-primary font-semibold disabled:opacity-40"
-                    >
-                      {busyId === p.id
-                        ? "Đang mở..."
-                        : p.authenticated
-                          ? "Đăng nhập lại (OAuth)"
-                          : "Đăng nhập (Device / OAuth)"}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => openCredPanel(p)}
-                    className="px-3 py-1.5 rounded border border-light-admin-border hover:border-primary font-medium"
-                  >
-                    Token / JSON / Model
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {p.authenticated && (
-                    <button
-                      type="button"
-                      disabled={busyId === p.id}
-                      onClick={() => logoutProvider(p)}
-                      className="text-danger hover:underline"
-                    >
-                      Đăng xuất
-                    </button>
-                  )}
-                  {!p.is_builtin && (
-                    <button
-                      type="button"
-                      onClick={() => deleteCustomProvider(p)}
-                      className="text-danger hover:underline"
-                    >
-                      Xóa
-                    </button>
-                  )}
-                </div>
+                        <div className="flex items-center gap-2">
+                          {p.authenticated && (
+                            <button
+                              type="button"
+                              disabled={busyId === p.id}
+                              onClick={() => logoutProvider(p)}
+                              className="text-danger hover:underline"
+                            >
+                              {isAPI ? "Xóa Key" : "Đăng xuất"}
+                            </button>
+                          )}
+                          {!p.is_builtin && (
+                            <button
+                              type="button"
+                              onClick={() => deleteCustomProvider(p)}
+                              className="text-danger hover:underline"
+                            >
+                              Xóa
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
-            </article>
-          ))}
-        </section>
+            </section>
+          )
+        )}
       </main>
     </>
   );

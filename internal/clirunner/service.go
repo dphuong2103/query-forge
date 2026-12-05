@@ -76,9 +76,63 @@ type Service struct {
 
 	runSem chan struct{}
 
+	slotMu    sync.Mutex
+	activeAPI int
+	activeCLI int
+
 	mu         sync.Mutex
 	activeRuns map[uuid.UUID]context.CancelFunc
 	activeE2E  map[uuid.UUID]context.CancelFunc
+}
+
+// acquireSlot waits for an available execution slot based on the admin-configured
+// max_concurrent_runs setting (1..10 for lightweight HTTP APIs; capped at 3 for
+// local CLI subprocesses so VPS RAM stays safe).
+func (s *Service) acquireSlot(ctx context.Context, isHTTPAPI bool) (func(), error) {
+	limit := s.GetLoopConfig(ctx).MaxConcurrentRuns
+	if limit < 1 {
+		limit = 1
+	}
+	if !isHTTPAPI && limit > 3 {
+		limit = 3
+	}
+	if isHTTPAPI && limit > 10 {
+		limit = 10
+	}
+
+	ticker := time.NewTicker(150 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		s.slotMu.Lock()
+		if isHTTPAPI {
+			if s.activeAPI < limit {
+				s.activeAPI++
+				s.slotMu.Unlock()
+				return func() {
+					s.slotMu.Lock()
+					s.activeAPI--
+					s.slotMu.Unlock()
+				}, nil
+			}
+		} else {
+			if s.activeCLI < limit {
+				s.activeCLI++
+				s.slotMu.Unlock()
+				return func() {
+					s.slotMu.Lock()
+					s.activeCLI--
+					s.slotMu.Unlock()
+				}, nil
+			}
+		}
+		s.slotMu.Unlock()
+
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 func (s *Service) SetMediaService(m *media.Service) {
@@ -488,17 +542,22 @@ func (s *Service) StartRun(ctx context.Context, handoffJobID uuid.UUID, provider
 		return CLIRun{}, err
 	}
 	if !spec.Enabled {
-		return CLIRun{}, fmt.Errorf("CLI %s đang bị tắt", spec.DisplayName)
+		return CLIRun{}, fmt.Errorf("%s đang bị tắt", spec.DisplayName)
 	}
-	binPath, err := exec.LookPath(spec.BinaryName)
-	if err != nil {
-		return CLIRun{}, fmt.Errorf("chưa cài đặt CLI %q trên máy chủ (%s)", spec.BinaryName, spec.InstallHint)
+	var binPath string
+	if !spec.IsHTTPAPI() {
+		binPath, err = exec.LookPath(spec.BinaryName)
+		if err != nil {
+			return CLIRun{}, fmt.Errorf("chưa cài đặt CLI %q trên máy chủ (%s)", spec.BinaryName, spec.InstallHint)
+		}
+	} else if s.resolveAPIKey(spec) == "" {
+		return CLIRun{}, fmt.Errorf("chưa nhập API Key (%s) cho %s tại /admin/cli", strings.Join(spec.TokenEnvKeys, " / "), spec.DisplayName)
 	}
 
-	var jobStatus, promptPack string
+	var jobStatus, jobStep, promptPack string
 	err = s.pool.QueryRow(ctx, `
-		SELECT status, prompt_pack_markdown FROM llm_handoff_jobs WHERE id = $1
-	`, handoffJobID).Scan(&jobStatus, &promptPack)
+		SELECT status, step, prompt_pack_markdown FROM llm_handoff_jobs WHERE id = $1
+	`, handoffJobID).Scan(&jobStatus, &jobStep, &promptPack)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return CLIRun{}, errors.New("không tìm thấy Handoff job")
@@ -545,7 +604,7 @@ func (s *Service) StartRun(ctx context.Context, handoffJobID uuid.UUID, provider
 	s.activeRuns[runID] = cancel
 	s.mu.Unlock()
 
-	go s.executeRun(runCtx, cancel, runID, handoffJobID, spec, binPath, modelUsed, promptPack, createdBy)
+	go s.executeRun(runCtx, cancel, runID, handoffJobID, jobStep, spec, binPath, modelUsed, promptPack, createdBy)
 	return run, nil
 }
 
@@ -554,6 +613,7 @@ func (s *Service) executeRun(
 	cancel context.CancelFunc,
 	runID uuid.UUID,
 	handoffJobID uuid.UUID,
+	jobStep string,
 	spec ProviderSpec,
 	binPath string,
 	modelUsed string,
@@ -567,104 +627,125 @@ func (s *Service) executeRun(
 		s.mu.Unlock()
 	}()
 
-	// Acquire single-slot semaphore so concurrent clicks queue cleanly instead of OOMing VPS.
-	select {
-	case s.runSem <- struct{}{}:
-		defer func() { <-s.runSem }()
-	case <-ctx.Done():
-		s.markRunFailed(runID, "canceled", "Đã hủy trước khi chạy", "", "")
-		return
-	}
-
-	absHome, err := EnsureCLIHome(s.cliHome)
-	if err != nil {
-		s.markRunFailed(runID, "failed", err.Error(), "", "")
-		return
-	}
-	if spec.ID == "gemini" && strings.TrimSpace(spec.SavedEnv["GEMINI_API_KEY"]) == "" && strings.TrimSpace(spec.SavedEnv["GOOGLE_API_KEY"]) == "" && strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) == "" {
-		_ = EnsureGeminiOAuthSettings(absHome)
-	}
-	if spec.ID == "antigravity" {
-		useAPIKey := strings.TrimSpace(spec.SavedEnv["GEMINI_API_KEY"]) != ""
-		_ = EnsureAntigravitySettings(absHome, useAPIKey)
-	}
-
-	workDir, err := os.MkdirTemp("", "qf-cli-run-*")
-	if err != nil {
-		s.markRunFailed(runID, "failed", "không tạo được thư mục tạm: "+err.Error(), "", "")
-		return
-	}
-	defer os.RemoveAll(workDir)
-
-	cleanPrompt := prepareCLIPrompt(promptPack)
-	promptFile := filepath.Join(workDir, "prompt.md")
-	outputFile := filepath.Join(workDir, "output.txt")
-	if err := os.WriteFile(promptFile, []byte(cleanPrompt), 0o600); err != nil {
-		s.markRunFailed(runID, "failed", "không ghi được prompt file: "+err.Error(), "", "")
-		return
-	}
-
-	args := buildExecArgs(spec, cleanPrompt, promptFile, outputFile, modelUsed)
-	cmd := exec.CommandContext(ctx, binPath, args...)
-	cmd.Dir = workDir
-	cmd.Env = BuildCLIEnv(absHome, spec.SavedEnv)
-	if spec.StdinPrompt {
-		cmd.Stdin = strings.NewReader(cleanPrompt)
-	}
-
-	var stdoutBuf bytes.Buffer
 	logSink := &cappedLogBuffer{maxBytes: maxRunLogBytes}
-	logSink.WriteString(fmt.Sprintf("▶ Đang chạy %s...\n", spec.DisplayName))
+	var finalOutput string
 
-	cmd.Stdout = &multiWriter{primary: &stdoutBuf, mirror: logSink, mirrorEnabled: spec.OutputMode == "stdout"}
-	cmd.Stderr = logSink
-
-	_, _ = s.pool.Exec(context.Background(), `
-		UPDATE cli_runs SET status = 'running', started_at = NOW(), log_output = $2 WHERE id = $1
-	`, runID, logSink.String())
-
-	if err := cmd.Start(); err != nil {
-		s.markRunFailed(runID, "failed", fmt.Sprintf("không thể khởi chạy %s: %v", spec.BinaryName, err), logSink.String(), "")
-		return
-	}
-
-	// Periodically flush live progress logs to PostgreSQL while CLI runs.
-	doneFlush := make(chan struct{})
-	go func() {
-		ticker := time.NewTicker(1500 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				_, _ = s.pool.Exec(context.Background(), `UPDATE cli_runs SET log_output = $2 WHERE id = $1`, runID, logSink.String())
-			case <-doneFlush:
-				return
+	if spec.IsHTTPAPI() {
+		_, _ = s.pool.Exec(context.Background(), `
+			UPDATE cli_runs SET status = 'running', started_at = NOW(), log_output = $2 WHERE id = $1
+		`, runID, fmt.Sprintf("▶ Đang gọi %s...\n", spec.DisplayName))
+		flush := func(text string) {
+			_, _ = s.pool.Exec(context.Background(), `UPDATE cli_runs SET log_output = $2 WHERE id = $1`, runID, text)
+		}
+		allowWeb := jobStep == handoff.StepResearch
+		out, err := s.runHTTPAPISync(ctx, spec, modelUsed, promptPack, allowWeb, logSink, flush)
+		if err != nil {
+			st := "failed"
+			if errors.Is(err, context.Canceled) {
+				st = "canceled"
 			}
+			logSink.WriteString("\n✖ " + err.Error() + "\n")
+			s.markRunFailed(runID, st, err.Error(), logSink.String(), "")
+			return
 		}
-	}()
-
-	waitErr := cmd.Wait()
-	close(doneFlush)
-
-	if waitErr != nil {
-		status := "failed"
-		msg := fmt.Sprintf("CLI thoát với lỗi: %v", waitErr)
-		if errors.Is(ctx.Err(), context.Canceled) {
-			status = "canceled"
-			msg = "Người dùng đã hủy tiến trình CLI."
-		} else if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			msg = fmt.Sprintf("CLI vượt quá thời gian chờ (%s).", s.timeout)
+		finalOutput = out
+	} else {
+		release, err := s.acquireSlot(ctx, false)
+		if err != nil {
+			s.markRunFailed(runID, "canceled", "Đã hủy trước khi chạy", "", "")
+			return
 		}
-		logSink.WriteString("\n✖ " + msg + "\n")
-		s.markRunFailed(runID, status, msg, logSink.String(), strings.TrimSpace(stdoutBuf.String()))
-		return
-	}
+		defer release()
 
-	finalOutput, err := ExtractOutput(spec, stdoutBuf.String(), outputFile)
-	if err != nil {
-		logSink.WriteString("\n✖ " + err.Error() + "\n")
-		s.markRunFailed(runID, "failed", err.Error(), logSink.String(), strings.TrimSpace(stdoutBuf.String()))
-		return
+		absHome, err := EnsureCLIHome(s.cliHome)
+		if err != nil {
+			s.markRunFailed(runID, "failed", err.Error(), "", "")
+			return
+		}
+		if spec.ID == "gemini" && strings.TrimSpace(spec.SavedEnv["GEMINI_API_KEY"]) == "" && strings.TrimSpace(spec.SavedEnv["GOOGLE_API_KEY"]) == "" && strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) == "" {
+			_ = EnsureGeminiOAuthSettings(absHome)
+		}
+		if spec.ID == "antigravity" {
+			useAPIKey := strings.TrimSpace(spec.SavedEnv["GEMINI_API_KEY"]) != ""
+			_ = EnsureAntigravitySettings(absHome, useAPIKey)
+		}
+
+		workDir, err := os.MkdirTemp("", "qf-cli-run-*")
+		if err != nil {
+			s.markRunFailed(runID, "failed", "không tạo được thư mục tạm: "+err.Error(), "", "")
+			return
+		}
+		defer os.RemoveAll(workDir)
+
+		cleanPrompt := prepareCLIPrompt(promptPack)
+		promptFile := filepath.Join(workDir, "prompt.md")
+		outputFile := filepath.Join(workDir, "output.txt")
+		if err := os.WriteFile(promptFile, []byte(cleanPrompt), 0o600); err != nil {
+			s.markRunFailed(runID, "failed", "không ghi được prompt file: "+err.Error(), "", "")
+			return
+		}
+
+		args := buildExecArgs(spec, cleanPrompt, promptFile, outputFile, modelUsed)
+		cmd := exec.CommandContext(ctx, binPath, args...)
+		cmd.Dir = workDir
+		cmd.Env = BuildCLIEnv(absHome, spec.SavedEnv)
+		if spec.StdinPrompt {
+			cmd.Stdin = strings.NewReader(cleanPrompt)
+		}
+
+		var stdoutBuf bytes.Buffer
+		logSink.WriteString(fmt.Sprintf("▶ Đang chạy %s...\n", spec.DisplayName))
+
+		cmd.Stdout = &multiWriter{primary: &stdoutBuf, mirror: logSink, mirrorEnabled: spec.OutputMode == "stdout"}
+		cmd.Stderr = logSink
+
+		_, _ = s.pool.Exec(context.Background(), `
+			UPDATE cli_runs SET status = 'running', started_at = NOW(), log_output = $2 WHERE id = $1
+		`, runID, logSink.String())
+
+		if err := cmd.Start(); err != nil {
+			s.markRunFailed(runID, "failed", fmt.Sprintf("không thể khởi chạy %s: %v", spec.BinaryName, err), logSink.String(), "")
+			return
+		}
+
+		doneFlush := make(chan struct{})
+		go func() {
+			ticker := time.NewTicker(1500 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ticker.C:
+					_, _ = s.pool.Exec(context.Background(), `UPDATE cli_runs SET log_output = $2 WHERE id = $1`, runID, logSink.String())
+				case <-doneFlush:
+					return
+				}
+			}
+		}()
+
+		waitErr := cmd.Wait()
+		close(doneFlush)
+
+		if waitErr != nil {
+			status := "failed"
+			msg := fmt.Sprintf("CLI thoát với lỗi: %v", waitErr)
+			if errors.Is(ctx.Err(), context.Canceled) {
+				status = "canceled"
+				msg = "Người dùng đã hủy tiến trình CLI."
+			} else if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				msg = "CLI vượt quá thời gian chờ đã cấu hình."
+			}
+			logSink.WriteString("\n✖ " + msg + "\n")
+			s.markRunFailed(runID, status, msg, logSink.String(), strings.TrimSpace(stdoutBuf.String()))
+			return
+		}
+
+		extracted, err := ExtractOutput(spec, stdoutBuf.String(), outputFile)
+		if err != nil {
+			logSink.WriteString("\n✖ " + err.Error() + "\n")
+			s.markRunFailed(runID, "failed", err.Error(), logSink.String(), strings.TrimSpace(stdoutBuf.String()))
+			return
+		}
+		finalOutput = extracted
 	}
 
 	logSink.WriteString("\n✓ CLI đã hoàn tất. Đang tự động kiểm tra và nhập kết quả vào Handoff...\n")
