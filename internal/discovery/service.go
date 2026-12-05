@@ -706,11 +706,49 @@ func (s *Service) HandleManualSubmit(w http.ResponseWriter, r *http.Request) {
 
 type topicWithRuntimeRow struct {
 	sqlc.ListTopicsWithAnalysisRow
-	UserExample string `json:"user_example"`
-	IsRunning   bool   `json:"is_running"`
-	IsQueued    bool   `json:"is_queued"`
-	E2EStatus   string `json:"e2e_status"`
-	E2EStage    string `json:"e2e_stage"`
+	UserExample   string `json:"user_example"`
+	IsRunning     bool   `json:"is_running"`
+	IsQueued      bool   `json:"is_queued"`
+	E2ERunID      string `json:"e2e_run_id"`
+	E2EStatus     string `json:"e2e_status"`
+	E2EStage      string `json:"e2e_stage"`
+	ArticleID     string `json:"article_id"`
+	ArticleSlug   string `json:"article_slug"`
+	ArticleStatus string `json:"article_status"`
+	ArticleTitle  string `json:"article_title"`
+	PipelineStage string `json:"pipeline_stage"`
+}
+
+func ComputeTopicPipelineStage(topicStatus string, isRunning, isQueued bool, e2eStatus, articleStatus string) string {
+	if isRunning {
+		return "running"
+	}
+	if isQueued {
+		return "queued"
+	}
+	if topicStatus == "rejected" || topicStatus == "merged" {
+		return "archived"
+	}
+	switch articleStatus {
+	case "published":
+		return "published"
+	case "scheduled":
+		return "scheduled"
+	case "draft", "reviewing", "approved":
+		// If latest E2E failed (e.g. QA failed after draft was saved), surface as failed so user can resume QA,
+		// while still keeping article_id so they can also open/review it anytime.
+		if e2eStatus == "failed" || e2eStatus == "needs_attention" {
+			return "failed"
+		}
+		return "ready_to_review"
+	}
+	if e2eStatus == "failed" || e2eStatus == "needs_attention" || e2eStatus == "canceled" {
+		return "failed"
+	}
+	if e2eStatus == "completed" {
+		return "ready_to_review"
+	}
+	return "todo"
 }
 
 func (s *Service) HandleListTopics(w http.ResponseWriter, r *http.Request) {
@@ -726,10 +764,18 @@ func (s *Service) HandleListTopics(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type e2eState struct {
+		runID  string
 		status string
 		stage  string
 	}
+	type articleState struct {
+		id     string
+		slug   string
+		status string
+		title  string
+	}
 	e2eByTopic := map[uuid.UUID]e2eState{}
+	articleByTopic := map[uuid.UUID]articleState{}
 	activeCLITopic := map[uuid.UUID]bool{}
 	exampleByTopic := map[uuid.UUID]string{}
 
@@ -747,16 +793,31 @@ func (s *Service) HandleListTopics(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if erows, qErr := s.pool.Query(r.Context(), `
-			SELECT DISTINCT ON (topic_id) topic_id, status, current_stage
+			SELECT DISTINCT ON (topic_id) topic_id, id::text, status, current_stage
 			FROM e2e_runs
 			ORDER BY topic_id, created_at DESC
 		`); qErr == nil {
 			defer erows.Close()
 			for erows.Next() {
 				var tid uuid.UUID
-				var st, stage string
-				if erows.Scan(&tid, &st, &stage) == nil {
-					e2eByTopic[tid] = e2eState{status: st, stage: stage}
+				var rid, st, stage string
+				if erows.Scan(&tid, &rid, &st, &stage) == nil {
+					e2eByTopic[tid] = e2eState{runID: rid, status: st, stage: stage}
+				}
+			}
+		}
+		if arows, qErr := s.pool.Query(r.Context(), `
+			SELECT DISTINCT ON (topic_id) topic_id, id::text, slug, status, title
+			FROM articles
+			WHERE site_id = $1
+			ORDER BY topic_id, updated_at DESC
+		`, siteRow.ID); qErr == nil {
+			defer arows.Close()
+			for arows.Next() {
+				var tid uuid.UUID
+				var aid, slug, st, title string
+				if arows.Scan(&tid, &aid, &slug, &st, &title) == nil {
+					articleByTopic[tid] = articleState{id: aid, slug: slug, status: st, title: title}
 				}
 			}
 		}
@@ -781,6 +842,7 @@ func (s *Service) HandleListTopics(w http.ResponseWriter, r *http.Request) {
 	queuedCount := 0
 	for _, row := range rows {
 		st := e2eByTopic[row.ID]
+		art := articleByTopic[row.ID]
 		isRunning := st.status == "running" || activeCLITopic[row.ID]
 		isQueued := !isRunning && st.status == "queued"
 		if isRunning {
@@ -789,13 +851,20 @@ func (s *Service) HandleListTopics(w http.ResponseWriter, r *http.Request) {
 		if isQueued {
 			queuedCount++
 		}
+		stage := ComputeTopicPipelineStage(row.Status, isRunning, isQueued, st.status, art.status)
 		enriched = append(enriched, topicWithRuntimeRow{
 			ListTopicsWithAnalysisRow: row,
 			UserExample:               exampleByTopic[row.ID],
 			IsRunning:                 isRunning,
 			IsQueued:                  isQueued,
+			E2ERunID:                  st.runID,
 			E2EStatus:                 st.status,
 			E2EStage:                  st.stage,
+			ArticleID:                 art.id,
+			ArticleSlug:               art.slug,
+			ArticleStatus:             art.status,
+			ArticleTitle:              art.title,
+			PipelineStage:             stage,
 		})
 	}
 

@@ -273,3 +273,38 @@ func TestDiscoveryScoringApprovalAndGuardrailsIntegration(t *testing.T) {
 		t.Fatalf("expected non-expired raw_item excerpt to remain intact")
 	}
 }
+
+func TestComputeTopicPipelineStage(t *testing.T) {
+	cases := []struct {
+		name          string
+		topicStatus   string
+		isRunning     bool
+		isQueued      bool
+		e2eStatus     string
+		articleStatus string
+		want          string
+	}{
+		{"running overrides published", "approved", true, false, "running", "published", "running"},
+		{"queued overrides failed", "approved", false, true, "failed", "", "queued"},
+		{"rejected is archived", "rejected", false, false, "", "", "archived"},
+		{"merged is archived", "merged", false, false, "completed", "draft", "archived"},
+		{"published article", "approved", false, false, "completed", "published", "published"},
+		{"scheduled article", "approved", false, false, "completed", "scheduled", "scheduled"},
+		{"draft ready to review", "approved", false, false, "completed", "draft", "ready_to_review"},
+		{"draft with failed QA surfaces as failed", "approved", false, false, "failed", "draft", "failed"},
+		{"failed before draft", "approved", false, false, "failed", "", "failed"},
+		{"needs attention", "approved", false, false, "needs_attention", "", "failed"},
+		{"completed without article still ready", "approved", false, false, "completed", "", "ready_to_review"},
+		{"fresh topic is todo", "analyzed", false, false, "", "", "todo"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := discovery.ComputeTopicPipelineStage(tc.topicStatus, tc.isRunning, tc.isQueued, tc.e2eStatus, tc.articleStatus)
+			if got != tc.want {
+				t.Fatalf("computeTopicPipelineStage(%q, %v, %v, %q, %q) = %q, want %q",
+					tc.topicStatus, tc.isRunning, tc.isQueued, tc.e2eStatus, tc.articleStatus, got, tc.want)
+			}
+		})
+	}
+}
