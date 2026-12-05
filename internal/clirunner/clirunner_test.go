@@ -237,3 +237,20 @@ func TestGeminiExtractOutputAndSettings(t *testing.T) {
 		t.Fatalf("expected oauth-personal in settings.json, got err=%v content=%s", err, string(b))
 	}
 }
+
+func TestExtractAuthURLsFromOSC8WrappedOutput(t *testing.T) {
+	fullURL := "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=1071006060591-test.apps.googleusercontent.com&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcloud-platform+openid&state=abc123"
+	// Simulate wrapped OSC-8 hyperlink across multiple lines (as emitted by Antigravity CLI)
+	raw := "Open the URL below:\r\n" +
+		"\x1b]8;id=jkf266be733068b1d6;" + fullURL + "\x1b\\https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=1071006060591\x1b]8;;\x1b\\\r\n" +
+		"\x1b]8;id=jkf266be733068b1d6;" + fullURL + "\x1b\\-test.apps.googleusercontent.com&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcloud-platform+openid&state=abc123\x1b]8;;\x1b\\\r\n"
+
+	cleaned := cleanTerminalOutput(raw)
+	if strings.Contains(cleaned, "8;id=") {
+		t.Fatalf("expected OSC-8 markers stripped from cleaned output, got: %q", cleaned)
+	}
+	urls := extractAuthURLsFromRaw(raw, cleaned)
+	if len(urls) != 1 || urls[0] != fullURL {
+		t.Fatalf("expected single clean unwrapped URL %q, got %#v", fullURL, urls)
+	}
+}

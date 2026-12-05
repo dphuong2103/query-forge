@@ -25,6 +25,7 @@ const (
 
 var (
 	ansiEscapeRe = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]`)
+	osc8URLRe    = regexp.MustCompile(`\x1b\]8;[^;\x07\x1b]*;(https://[^\x07\x1b\s]+)(?:\x07|\x1b\\)`)
 	urlExtractRe = regexp.MustCompile(`https://[^\s"'<>)\]\x00-\x1f]+`)
 	devCodeRe    = regexp.MustCompile(`\b([A-Z0-9]{4,5}-[A-Z0-9]{4,5})\b`)
 )
@@ -47,7 +48,7 @@ type authSession struct {
 	id          string
 	providerID  string
 	state       string
-	buf         strings.Builder
+	rawBuf      strings.Builder
 	exitCode    int
 	errMsg      string
 	startedAt   time.Time
@@ -215,17 +216,17 @@ func (s *authSession) pump(ctx context.Context) {
 	for {
 		n, err := s.ptmx.Read(buf)
 		if n > 0 {
-			chunk := cleanTerminalOutput(string(buf[:n]))
+			chunk := string(buf[:n])
 			s.mu.Lock()
-			if s.buf.Len()+len(chunk) > maxAuthOutputBytes {
-				keep := s.buf.String()
-				if len(keep) > maxAuthOutputBytes/2 {
-					keep = keep[len(keep)-maxAuthOutputBytes/2:]
+			if s.rawBuf.Len()+len(chunk) > maxAuthOutputBytes*2 {
+				keep := s.rawBuf.String()
+				if len(keep) > maxAuthOutputBytes {
+					keep = keep[len(keep)-maxAuthOutputBytes:]
 				}
-				s.buf.Reset()
-				s.buf.WriteString(keep)
+				s.rawBuf.Reset()
+				s.rawBuf.WriteString(keep)
 			}
-			s.buf.WriteString(chunk)
+			s.rawBuf.WriteString(chunk)
 			s.mu.Unlock()
 		}
 		if err != nil {
@@ -281,7 +282,7 @@ func (s *authSession) autoSelectAntigravityOAuth(ctx context.Context) {
 		case <-ticker.C:
 			s.mu.Lock()
 			running := s.state == "running"
-			out := s.buf.String()
+			out := cleanTerminalOutput(s.rawBuf.String())
 			ptmx := s.ptmx
 			s.mu.Unlock()
 			if !running || ptmx == nil {
@@ -314,7 +315,7 @@ func (s *authSession) watchAuthFileCompletion(ctx context.Context, authFilePath 
 			if st, err := os.Stat(authFilePath); err == nil && st.Size() > 20 && st.ModTime().After(started) {
 				time.Sleep(700 * time.Millisecond)
 				s.mu.Lock()
-				s.buf.WriteString("\n✓ Đã lưu tệp xác thực Google OAuth thành công.\n")
+				s.rawBuf.WriteString("\n✓ Đã lưu tệp xác thực Google OAuth thành công.\n")
 				s.mu.Unlock()
 				s.terminate("succeeded", "")
 				return
@@ -346,13 +347,17 @@ func (s *authSession) terminate(state, reason string) {
 func (s *authSession) snapshot() AuthSessionView {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := s.buf.String()
+	raw := s.rawBuf.String()
+	out := cleanTerminalOutput(raw)
+	if len(out) > maxAuthOutputBytes {
+		out = out[len(out)-maxAuthOutputBytes:]
+	}
 	return AuthSessionView{
 		ID:          s.id,
 		ProviderID:  s.providerID,
 		State:       s.state,
 		Output:      out,
-		AuthURLs:    extractAuthURLs(out),
+		AuthURLs:    extractAuthURLsFromRaw(raw, out),
 		DeviceCodes: extractDeviceCodes(out),
 		ExitCode:    s.exitCode,
 		Error:       s.errMsg,
@@ -366,6 +371,29 @@ func cleanTerminalOutput(raw string) string {
 	cleaned = strings.ReplaceAll(cleaned, "\r\n", "\n")
 	cleaned = strings.ReplaceAll(cleaned, "\r", "\n")
 	return cleaned
+}
+
+// extractAuthURLsFromRaw prefers complete unwrapped URLs embedded in OSC-8
+// terminal hyperlink sequences (used by Antigravity CLI and modern TUIs), and
+// falls back to plain-text URL extraction when no OSC-8 hyperlinks exist.
+func extractAuthURLsFromRaw(raw, cleaned string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0)
+	for _, m := range osc8URLRe.FindAllStringSubmatch(raw, -1) {
+		if len(m) < 2 {
+			continue
+		}
+		u := strings.TrimRight(strings.TrimSpace(m[1]), ".,;:!?")
+		if u == "" || seen[u] {
+			continue
+		}
+		seen[u] = true
+		out = append(out, u)
+	}
+	if len(out) > 0 {
+		return out
+	}
+	return extractAuthURLs(cleaned)
 }
 
 func extractAuthURLs(text string) []string {
