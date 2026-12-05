@@ -586,6 +586,19 @@ func (s *Service) HandlePublicArticleDetail(w http.ResponseWriter, r *http.Reque
 		Slug_2: articleSlug,
 	})
 	if err != nil {
+		if s.pool != nil {
+			var rejMode string
+			if qErr := s.pool.QueryRow(r.Context(), `
+				SELECT a.rejected_mode
+				FROM articles a
+				JOIN clusters c ON c.id = a.cluster_id
+				WHERE a.site_id = $1 AND c.slug = $2 AND a.slug = $3
+				LIMIT 1
+			`, siteRow.ID, clusterSlug, articleSlug).Scan(&rejMode); qErr == nil && rejMode == "gone_410" {
+				writeJSON(w, http.StatusGone, map[string]any{"error": "article permanently removed", "gone": true})
+				return
+			}
+		}
 		writeJSONError(w, http.StatusNotFound, "article not found")
 		return
 	}

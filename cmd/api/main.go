@@ -12,6 +12,7 @@ import (
 
 	"github.com/orca/query-forge/internal/analytics"
 	"github.com/orca/query-forge/internal/auth"
+	"github.com/orca/query-forge/internal/automation"
 	"github.com/orca/query-forge/internal/clirunner"
 	"github.com/orca/query-forge/internal/config"
 	"github.com/orca/query-forge/internal/db"
@@ -75,6 +76,7 @@ func run() error {
 	discoverySvc.SetClusterClassifier(cliRunnerSvc)
 	pipelineSvc.SetAutoCLIRunner(cliRunnerSvc)
 	handoffSvc.SetAutoCLIRunner(cliRunnerSvc)
+	automationSvc := automation.NewService(pool, queries, discoverySvc, cliRunnerSvc, publishingSvc, logger)
 
 	router := httpserver.NewRouter(httpserver.Dependencies{
 		Logger:            logger,
@@ -88,6 +90,7 @@ func run() error {
 		AnalyticsService:  analyticsSvc,
 		MediaService:      mediaSvc,
 		CLIRunnerService:  cliRunnerSvc,
+		AutomationService: automationSvc,
 	})
 
 	srv := &http.Server{

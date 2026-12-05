@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/orca/query-forge/internal/analytics"
 	"github.com/orca/query-forge/internal/auth"
+	"github.com/orca/query-forge/internal/automation"
 	"github.com/orca/query-forge/internal/clirunner"
 	"github.com/orca/query-forge/internal/discovery"
 	"github.com/orca/query-forge/internal/handoff"
@@ -36,6 +37,7 @@ type Dependencies struct {
 	AnalyticsService  *analytics.Service
 	MediaService      *media.Service
 	CLIRunnerService  *clirunner.Service
+	AutomationService *automation.Service
 }
 
 func NewRouter(deps Dependencies) http.Handler {
@@ -200,6 +202,19 @@ func NewRouter(deps Dependencies) http.Handler {
 					protected.Patch("/articles/{id}/qa-flags/{flagId}", deps.CLIRunnerService.HandleResolveArticleQAFlag)
 					protected.Post("/articles/{id}/generate-diagram", deps.CLIRunnerService.HandleGenerateArticleDiagram)
 					protected.Get("/articles/{id}/cli-runs", deps.CLIRunnerService.HandleListArticleRuns)
+				}
+				if deps.AutomationService != nil {
+					protected.Get("/automation/dashboard", deps.AutomationService.HandleGetDashboard)
+					protected.Get("/automation/settings", deps.AutomationService.HandleGetSettings)
+					protected.Patch("/automation/settings", deps.AutomationService.HandleUpdateSettings)
+					protected.Post("/automation/pause", deps.AutomationService.HandlePause)
+					protected.Post("/automation/resume", deps.AutomationService.HandleResume)
+					protected.Post("/automation/run", deps.AutomationService.HandleTriggerRun)
+					protected.Get("/automation/runs", deps.AutomationService.HandleListRuns)
+					protected.Get("/automation/runs/{id}", deps.AutomationService.HandleGetRun)
+					protected.Post("/topics/{id}/triage", deps.AutomationService.HandleTopicTriage)
+					protected.Post("/articles/{id}/request-rewrite", deps.AutomationService.HandleRequestOwnerRewrite)
+					protected.Post("/articles/{id}/reject", deps.AutomationService.HandleRejectArticle)
 				}
 			})
 		})

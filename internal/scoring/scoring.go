@@ -424,7 +424,12 @@ func EvaluateTopic(in EvaluateInput) ScoreEvaluation {
 	if officialGate.Passed {
 		officialScore += 8
 	}
-	officialScore += 6 // structured VN steps & copy-paste commands opportunity
+	isHowToStepGuide := isClearHowToTopic(lowerQ)
+	if isHowToStepGuide && officialGate.Passed {
+		officialScore += 7 // prefer "how to..." topics with clear steps in official documentation
+	} else {
+		officialScore += 5
+	}
 	officialScore = minInt(15, officialScore)
 
 	// Factor 5: VN Monetization Angle (10 pts: AI est + manual override)
@@ -435,13 +440,26 @@ func EvaluateTopic(in EvaluateInput) ScoreEvaluation {
 		monetProv = []string{"[Đánh giá thủ công]"}
 	}
 
-	// Factor 6: Solo Reviewer Effort / Verifiability (5 pts: AI est)
+	// Factor 6: Solo Reviewer Effort / Verifiability (5 pts: AI est) + Specialist-Knowledge Penalty
+	specialistHit := detectDeepSpecialistTopic(lowerQ)
 	effortScore := 4
-	if officialGate.Passed && InferSearchIntent(in.CanonicalQueryVI) != "comparison" {
+	effortEvidence := "Kiểm chứng được theo tài liệu chính thức trong <= 15-20 phút"
+	specialistPenalty := 0
+	if specialistHit != "" {
+		effortScore = 1
+		specialistPenalty = 12
+		effortEvidence = fmt.Sprintf("Phạt -12 điểm: cần kiến thức chuyên sâu (%q), khó đối chiếu nhanh bằng tài liệu hướng dẫn phổ thông", specialistHit)
+	} else if officialGate.Passed && isHowToStepGuide {
+		effortScore = 5
+		effortEvidence = "Ưu tiên dạng «how to…» có từng bước rõ ràng trong tài liệu chính thức, dễ đối chiếu trích dẫn"
+	} else if officialGate.Passed && InferSearchIntent(in.CanonicalQueryVI) != "comparison" {
 		effortScore = 5
 	}
 
-	totalScore := gapScore + demandScore + aioScore + officialScore + monetScore + effortScore
+	totalScore := gapScore + demandScore + aioScore + officialScore + monetScore + effortScore - specialistPenalty
+	if totalScore < 0 {
+		totalScore = 0
+	}
 
 	confidence := "high"
 	if len(missing) > 0 {
@@ -512,7 +530,7 @@ func EvaluateTopic(in EvaluateInput) ScoreEvaluation {
 			Score:      effortScore,
 			MaxScore:   5,
 			Provenance: []string{"[Ước tính AI]"},
-			Evidence:   "Kiểm chứng theo tài liệu chính thức <= 15-20 phút",
+			Evidence:   effortEvidence,
 		},
 	}
 
@@ -529,6 +547,35 @@ func EvaluateTopic(in EvaluateInput) ScoreEvaluation {
 		DuplicateTopicID:  dupID,
 		SERPOverlapRatio:  maxOverlap,
 	}
+}
+
+var deepSpecialistPatterns = []string{
+	"kernel panic", "ebpf", "bgp routing", "ldap schema", "kerberos",
+	"zero-day", "reverse engineer", "dịch ngược", "smart contract audit",
+	"custom cryptography", "sap abap", "kubernetes cni", "fpga",
+	"penetration test", "memory forensics", "assembly", "raft protocol",
+	"distributed consensus", "bảo mật hạt nhân", "viết driver",
+}
+
+func detectDeepSpecialistTopic(lowerQuery string) string {
+	for _, pat := range deepSpecialistPatterns {
+		if strings.Contains(lowerQuery, pat) {
+			return pat
+		}
+	}
+	return ""
+}
+
+func isClearHowToTopic(lowerQuery string) bool {
+	for _, pat := range []string{
+		"cách ", "hướng dẫn ", "làm sao ", "how to ", "thiết lập ",
+		"cấu hình ", "khắc phục ", "xử lý lỗi ", "sửa lỗi ", "tạo ", "bật ", "tắt ",
+	} {
+		if strings.Contains(lowerQuery, pat) {
+			return true
+		}
+	}
+	return false
 }
 
 // MockSERPProvider produces realistic, clearly labeled demo VN SERP snapshots when DataForSEO

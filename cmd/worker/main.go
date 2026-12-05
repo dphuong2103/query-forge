@@ -10,10 +10,13 @@ import (
 
 	"github.com/riverqueue/river"
 
+	"github.com/orca/query-forge/internal/automation"
+	"github.com/orca/query-forge/internal/clirunner"
 	"github.com/orca/query-forge/internal/config"
 	"github.com/orca/query-forge/internal/db"
 	"github.com/orca/query-forge/internal/db/sqlc"
 	"github.com/orca/query-forge/internal/discovery"
+	"github.com/orca/query-forge/internal/handoff"
 	"github.com/orca/query-forge/internal/jobs"
 	"github.com/orca/query-forge/internal/observability"
 	"github.com/orca/query-forge/internal/pipeline"
@@ -53,6 +56,11 @@ func run() error {
 	pipelineSvc.RegisterWorkers(workers)
 	publishingSvc := publishing.NewService(pool, queries, logger)
 	publishingSvc.RegisterWorkers(workers)
+	handoffSvc := handoff.NewService(pool, queries, nil, nil, logger)
+	cliRunnerSvc := clirunner.NewService(pool, handoffSvc, clirunner.CLIHomeDir(), logger)
+	cliRunnerSvc.SetAutoPublisher(publishingSvc)
+	automationSvc := automation.NewService(pool, queries, discoverySvc, cliRunnerSvc, publishingSvc, logger)
+	automationSvc.RegisterWorkers(workers)
 
 	periodicJobs := []*river.PeriodicJob{
 		river.NewPeriodicJob(
@@ -61,6 +69,13 @@ func run() error {
 				return publishing.ProcessScheduledArgs{}, nil
 			},
 			&river.PeriodicJobOpts{RunOnStart: true},
+		),
+		river.NewPeriodicJob(
+			river.PeriodicInterval(1*time.Minute),
+			func() (river.JobArgs, *river.InsertOpts) {
+				return automation.ScheduleTickArgs{}, nil
+			},
+			&river.PeriodicJobOpts{RunOnStart: false},
 		),
 		river.NewPeriodicJob(
 			river.PeriodicInterval(1*time.Hour),
