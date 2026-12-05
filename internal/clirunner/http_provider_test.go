@@ -69,3 +69,31 @@ func TestCallGeminiNativeAPIWithGoogleSearch(t *testing.T) {
 		t.Fatalf("unexpected result: %+v", res)
 	}
 }
+
+func TestStageAwareSkillSystemPrompt(t *testing.T) {
+	if got := detectSkillStage("# QueryForge Prompt Pack — Bước 3: Nghiên cứu tài liệu chính thức (`research`)"); got != "research" {
+		t.Fatalf("expected research stage, got %q", got)
+	}
+	if got := detectSkillStage("# QueryForge Prompt Pack — Bước 4: Viết bản nháp bài viết Tiếng Việt (`draft`)"); got != "draft" {
+		t.Fatalf("expected draft stage, got %q", got)
+	}
+	if got := detectSkillStage("# QueryForge Prompt Pack — Bước 5: Kiểm định chất lượng QA (`qa`)"); got != "qa" {
+		t.Fatalf("expected qa stage, got %q", got)
+	}
+	if got := detectSkillStage("Phân loại câu hỏi kỹ thuật sau vào ĐÚNG 1 cụm"); got != "classify" {
+		t.Fatalf("expected classify stage, got %q", got)
+	}
+
+	clsPrompt, clsSkills := buildHTTPAPISystemPrompt("classify")
+	if len(clsSkills) != 0 || !strings.Contains(clsPrompt, "cluster_slug") {
+		t.Fatalf("expected lean classify prompt with 0 skills, got skills=%v", clsSkills)
+	}
+	draftPrompt, draftSkills := buildHTTPAPISystemPrompt("draft")
+	if len(draftSkills) != 3 || !strings.Contains(draftPrompt, "vietnamizer/enterprise-technical-rules") {
+		t.Fatalf("expected 3 draft skills including enterprise-technical-rules, got skills=%v", draftSkills)
+	}
+	qaPrompt, qaSkills := buildHTTPAPISystemPrompt("qa")
+	if len(qaSkills) != 2 || !strings.Contains(qaPrompt, "terminology-consistency") {
+		t.Fatalf("expected 2 qa skills including terminology-consistency, got skills=%v", qaSkills)
+	}
+}

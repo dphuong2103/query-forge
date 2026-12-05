@@ -36,30 +36,88 @@ func (s *Service) resolveAPIKey(spec ProviderSpec) string {
 	return ""
 }
 
-func buildHTTPAPISystemPrompt() string {
+func detectSkillStage(prompt string) string {
+	head := prompt
+	if len(head) > 600 {
+		head = head[:600]
+	}
+	lower := strings.ToLower(head)
+	switch {
+	case strings.Contains(lower, "phân loại câu hỏi kỹ thuật"):
+		return "classify"
+	case strings.Contains(lower, "(`research`)") || strings.Contains(lower, "nghiên cứu tài liệu chính thức"):
+		return "research"
+	case strings.Contains(lower, "(`draft`)") || strings.Contains(lower, "viết bản nháp bài viết"):
+		return "draft"
+	case strings.Contains(lower, "(`article_revision`)") || strings.Contains(lower, "chỉnh sửa bài viết theo góp ý"):
+		return "revision"
+	case strings.Contains(lower, "(`qa`)") || strings.Contains(lower, "kiểm định chất lượng qa"):
+		return "qa"
+	default:
+		return "general"
+	}
+}
+
+func readSkillFile(relPath string) string {
+	srcDir := findSkillsSourceDir()
+	if srcDir == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(srcDir, relPath))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+func buildHTTPAPISystemPrompt(stage string) (string, []string) {
+	if stage == "classify" {
+		return "Bạn là bộ phân loại chuyên mục kỹ thuật. Chỉ trả về duy nhất JSON hợp lệ dạng {\"cluster_slug\":\"...\"}, không giải thích thêm.", nil
+	}
+
 	var b strings.Builder
 	b.WriteString("Bạn là biên tập viên kỹ thuật cao cấp cho chuyên trang Hỏi Đúng Chỗ (hoidungcho.com).\n")
 	b.WriteString("Nguyên tắc bắt buộc:\n")
 	b.WriteString("- Chỉ trả về DUY NHẤT nội dung đúng theo định dạng yêu cầu trong prompt (JSON hoặc Markdown front-matter), không thêm lời chào hay giải thích ngoài lề.\n")
 	b.WriteString("- Mọi con số, giới hạn kỹ thuật, tên menu/nút bấm và trích dẫn phải dựa trên tài liệu chính thức xác thực; nếu thiếu nguồn đáng tin cậy, trả về đúng JSON status=\"insufficient_data\".\n")
-	b.WriteString("- Văn phong tiếng Việt tự nhiên theo chuẩn vietnamizer (hồ sơ enterprise-technical / technical-guide): trung tính, súc tích, hướng hành động, tránh bị động thừa (\"được thực hiện bởi\") và câu dịch sát tiếng Anh; đặt điều kiện trước hành động; giữ nguyên lệnh CLI, code, URL, nhãn UI chính gốc.\n")
 
-	// Append concise technical-guide card from vendored vietnamizer skill if present.
-	if srcDir := findSkillsSourceDir(); srcDir != "" {
-		cardPath := filepath.Join(srcDir, "vietnamizer", "profiles", "enterprise-technical", "styles", "technical-guide.md")
-		if raw, err := os.ReadFile(cardPath); err == nil {
-			txt := strings.TrimSpace(string(raw))
-			if len(txt) > 2600 {
-				txt = txt[:2600]
-			}
-			if txt != "" {
-				b.WriteString("\n--- Quy tắc vietnamizer (technical-guide) ---\n")
-				b.WriteString(txt)
-				b.WriteString("\n")
-			}
+	type skillSpec struct {
+		label string
+		rel   string
+	}
+	var toLoad []skillSpec
+	switch stage {
+	case "research":
+		toLoad = []skillSpec{
+			{"technical-research", "technical-research/SKILL.md"},
+		}
+	case "draft", "revision":
+		toLoad = []skillSpec{
+			{"vi-editorial-draft", "vi-editorial-draft/SKILL.md"},
+			{"vietnamizer/technical-guide", "vietnamizer/profiles/enterprise-technical/styles/technical-guide.md"},
+			{"vietnamizer/enterprise-technical-rules", "vietnamizer/profiles/enterprise-technical/rules.md"},
+		}
+	case "qa":
+		toLoad = []skillSpec{
+			{"vietnamizer/technical-guide", "vietnamizer/profiles/enterprise-technical/styles/technical-guide.md"},
+			{"vietnamizer/terminology-consistency", "vietnamizer/references/terminology-consistency.md"},
+		}
+	default:
+		toLoad = []skillSpec{
+			{"vietnamizer/technical-guide", "vietnamizer/profiles/enterprise-technical/styles/technical-guide.md"},
 		}
 	}
-	return b.String()
+
+	loaded := make([]string, 0, len(toLoad))
+	for _, sk := range toLoad {
+		if content := readSkillFile(sk.rel); content != "" {
+			loaded = append(loaded, sk.label)
+			b.WriteString("\n--- SKILL: " + sk.label + " ---\n")
+			b.WriteString(content)
+			b.WriteString("\n")
+		}
+	}
+	return b.String(), loaded
 }
 
 // runHTTPAPISync executes a prompt directly against an HTTP LLM API provider
@@ -110,14 +168,19 @@ func (s *Service) runHTTPAPISync(
 	defer stageCancel()
 
 	cleanPrompt := prepareCLIPrompt(prompt)
-	sysPrompt := buildHTTPAPISystemPrompt()
+	stage := detectSkillStage(cleanPrompt)
+	sysPrompt, loadedSkills := buildHTTPAPISystemPrompt(stage)
 
 	searchTag := ""
 	if allowWebSearch {
 		searchTag = " · web search ON"
 	}
+	skillsTag := ""
+	if len(loadedSkills) > 0 {
+		skillsTag = " · skills: " + strings.Join(loadedSkills, ", ")
+	}
 	if logSink != nil {
-		logSink.WriteString(fmt.Sprintf("▶ Gọi %s (model: %s%s)...\n", spec.DisplayName, model, searchTag))
+		logSink.WriteString(fmt.Sprintf("▶ Gọi %s (model: %s%s%s)...\n", spec.DisplayName, model, searchTag, skillsTag))
 		if onFlush != nil {
 			onFlush(logSink.String())
 		}

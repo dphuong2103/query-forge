@@ -287,7 +287,7 @@ type InstalledSkillInfo struct {
 }
 
 func findSkillsSourceDir() string {
-	for _, candidate := range []string{"./skills", "/app/skills"} {
+	for _, candidate := range []string{"./skills", "/app/skills", "../../skills"} {
 		if st, err := os.Stat(candidate); err == nil && st.IsDir() {
 			return candidate
 		}
