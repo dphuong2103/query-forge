@@ -340,6 +340,7 @@ func (s *Service) HandlePublicCreateComment(w http.ResponseWriter, r *http.Reque
 		}
 	} else {
 		// Route "Báo nội dung sai hoặc đã cũ" into that article's fact-check queue
+		// AND immediately demote the article back to noindex until re-approved.
 		rep, repErr := qtx.InsertErrorReport(r.Context(), sqlc.InsertErrorReportParams{
 			SiteID:       art.SiteID,
 			ArticleID:    art.ID,
@@ -348,6 +349,7 @@ func (s *Service) HandlePublicCreateComment(w http.ResponseWriter, r *http.Reque
 		if repErr == nil {
 			linkedErrorReportID = pgtype.UUID{Bytes: rep.ID, Valid: true}
 		}
+		_, _ = tx.Exec(r.Context(), `UPDATE articles SET index_status = 'noindex', updated_at = NOW() WHERE id = $1`, art.ID)
 	}
 
 	comment, err := qtx.InsertArticleComment(r.Context(), sqlc.InsertArticleCommentParams{
@@ -373,6 +375,9 @@ func (s *Service) HandlePublicCreateComment(w http.ResponseWriter, r *http.Reque
 	if err := tx.Commit(r.Context()); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "không thể hoàn tất lưu bình luận")
 		return
+	}
+	if commentType == "error_report" {
+		s.RevalidateArticlePath(r.Context(), art.ClusterID, art.Slug)
 	}
 
 	// Never return author_email or ip_hash in public response
@@ -699,8 +704,24 @@ func (s *Service) HandlePublicHomepage(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	var featuredPayload any
+	if featured != nil {
+		refCount := 0
+		if s.pool != nil {
+			_ = s.pool.QueryRow(r.Context(), `SELECT jsonb_array_length(references_json) FROM articles WHERE id = $1`, featured.ID).Scan(&refCount)
+		}
+		type featuredWithCount struct {
+			sqlc.ListPublishedArticlesBySiteRow
+			ReferencesCount int `json:"references_count"`
+		}
+		featuredPayload = featuredWithCount{
+			ListPublishedArticlesBySiteRow: *featured,
+			ReferencesCount:                refCount,
+		}
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
-		"featured":   featured,
+		"featured":   featuredPayload,
 		"curated":    curated,
 		"categories": blocks,
 	})

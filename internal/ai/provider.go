@@ -21,6 +21,7 @@ type ResearchSource struct {
 type ResearchClaim struct {
 	Claim     string `json:"claim"`
 	SourceURL string `json:"source_url"`
+	Quote     string `json:"quote,omitempty"`
 }
 
 type ResearchOutput struct {

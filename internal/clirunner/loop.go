@@ -23,6 +23,7 @@ import (
 	"github.com/orca/query-forge/internal/db/sqlc"
 	"github.com/orca/query-forge/internal/handoff"
 	"github.com/orca/query-forge/internal/media"
+	"github.com/orca/query-forge/internal/pipeline"
 	"github.com/orca/query-forge/internal/scoring"
 )
 
@@ -36,6 +37,10 @@ type LoopConfig struct {
 	AllowWebSearchOnRevision bool   `json:"allow_web_search_on_revision"`
 	StageTimeoutMinutes      int    `json:"stage_timeout_minutes"` // 0 = unlimited
 	MaxConcurrentRuns        int    `json:"max_concurrent_runs"`   // 1..10 (default 3)
+	QAProviderID             string `json:"qa_provider_id"`
+	QAModel                  string `json:"qa_model"`
+	EnforceCrossVendorQA     bool   `json:"enforce_cross_vendor_qa"`
+	AutoPublishNoIndex       bool   `json:"auto_publish_noindex"`
 	ResearchPrompt           string `json:"research_prompt"`
 	DraftPrompt              string `json:"draft_prompt"`
 	QAPrompt                 string `json:"qa_prompt"`
@@ -53,10 +58,14 @@ func DefaultLoopConfig() LoopConfig {
 		AllowWebSearchOnRevision: true,
 		StageTimeoutMinutes:      0, // unlimited unless admin sets a positive limit
 		MaxConcurrentRuns:        3,
-		ResearchPrompt:           "Ưu tiên tài liệu chính hãng mới nhất (Google Workspace Help, Microsoft Learn, Cloudflare Docs, IETF RFC, Payoneer/Stripe/Etsy Help). Nêu rõ giới hạn kỹ thuật bằng con số cụ thể và khác biệt theo gói dịch vụ.",
-		DraftPrompt:              "Áp dụng skill vietnamizer đã cài (hồ sơ enterprise-technical, card technical-guide): tiếng Việt tự nhiên, trung tính, hướng hành động, không bị động thừa hay dịch sát tiếng Anh; điều kiện trước hành động, mỗi bước một thao tác rõ ràng, có ví dụ cấu hình copy-paste được; giữ nguyên lệnh, nhãn UI, frontmatter và URL.",
-		QAPrompt:                 "Kiểm tra nghiêm tính chính xác kỹ thuật, cú pháp lệnh/DNS, đối chiếu chặt với nguồn chính thức và rà soát lỗi dịch máy/câu gượng theo chuẩn vietnamizer.",
-		RevisionPrompt:           "Áp dụng skill vietnamizer (card technical-guide) và thực hiện chính xác mọi yêu cầu chỉnh sửa của biên tập viên. Giữ nguyên ảnh minh họa (/uploads/...) và những phần biên tập viên không yêu cầu đổi.",
+		QAProviderID:             "",
+		QAModel:                  "",
+		EnforceCrossVendorQA:     true,
+		AutoPublishNoIndex:       true,
+		ResearchPrompt:           "Ưu tiên tài liệu chính hãng mới nhất (Google Workspace Help, Microsoft Learn, Cloudflare Docs, IETF RFC, Payoneer/Stripe/Etsy Help). Nêu rõ giới hạn kỹ thuật bằng con số cụ thể, khuyến cáo SHOULD NOT / deprecated và trích dẫn nguyên văn từ nguồn gốc.",
+		DraftPrompt:              "Áp dụng skill vietnamizer đã cài (hồ sơ enterprise-technical, card technical-guide): tiếng Việt tự nhiên, trung tính, hướng hành động, không bị động thừa hay dịch sát tiếng Anh; điều kiện trước hành động, mỗi bước một thao tác rõ ràng, có ví dụ cấu hình copy-paste được; giữ nguyên lệnh, nhãn UI, frontmatter và URL. Bắt buộc điền đầy đủ bảng Claims-to-Sources 3 cột kèm trích dẫn nguyên văn từ nguồn gốc.",
+		QAPrompt:                 "Kiểm tra nghiêm tính chính xác kỹ thuật, cú pháp lệnh/DNS, đối chiếu chặt với nguồn chính thức, kiểm tra khuyến cáo SHOULD/SHOULD NOT/deprecated và rà soát lỗi dịch máy/câu gượng theo chuẩn vietnamizer.",
+		RevisionPrompt:           "Áp dụng skill vietnamizer (card technical-guide) và thực hiện chính xác mọi yêu cầu chỉnh sửa của biên tập viên. Giữ nguyên ảnh minh họa (/uploads/...) và cập nhật đầy đủ bảng Claims-to-Sources 3 cột kèm trích dẫn nguyên văn.",
 	}
 }
 
@@ -94,12 +103,14 @@ func (s *Service) GetLoopConfig(ctx context.Context) LoopConfig {
 		SELECT auto_approve_topic, run_research, run_draft, run_qa,
 		       auto_revise_on_qa_fail, max_qa_auto_revisions, allow_web_search_on_revision,
 		       stage_timeout_minutes, max_concurrent_runs,
+		       qa_provider_id, qa_model, enforce_cross_vendor_qa, auto_publish_noindex,
 		       research_prompt, draft_prompt, qa_prompt, revision_prompt
 		FROM cli_loop_config WHERE id = 1
 	`).Scan(
 		&cfg.AutoApproveTopic, &cfg.RunResearch, &cfg.RunDraft, &cfg.RunQA,
 		&cfg.AutoReviseOnQAFail, &maxRev, &cfg.AllowWebSearchOnRevision,
 		&stageTimeout, &maxConc,
+		&cfg.QAProviderID, &cfg.QAModel, &cfg.EnforceCrossVendorQA, &cfg.AutoPublishNoIndex,
 		&cfg.ResearchPrompt, &cfg.DraftPrompt, &cfg.QAPrompt, &cfg.RevisionPrompt,
 	)
 	if err != nil {
@@ -135,8 +146,9 @@ func (s *Service) UpdateLoopConfig(ctx context.Context, cfg LoopConfig) (LoopCon
 			id, auto_approve_topic, run_research, run_draft, run_qa,
 			auto_revise_on_qa_fail, max_qa_auto_revisions, allow_web_search_on_revision,
 			stage_timeout_minutes, max_concurrent_runs,
+			qa_provider_id, qa_model, enforce_cross_vendor_qa, auto_publish_noindex,
 			research_prompt, draft_prompt, qa_prompt, revision_prompt, updated_at
-		) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())
+		) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,NOW())
 		ON CONFLICT (id) DO UPDATE SET
 			auto_approve_topic = EXCLUDED.auto_approve_topic,
 			run_research = EXCLUDED.run_research,
@@ -147,6 +159,10 @@ func (s *Service) UpdateLoopConfig(ctx context.Context, cfg LoopConfig) (LoopCon
 			allow_web_search_on_revision = EXCLUDED.allow_web_search_on_revision,
 			stage_timeout_minutes = EXCLUDED.stage_timeout_minutes,
 			max_concurrent_runs = EXCLUDED.max_concurrent_runs,
+			qa_provider_id = EXCLUDED.qa_provider_id,
+			qa_model = EXCLUDED.qa_model,
+			enforce_cross_vendor_qa = EXCLUDED.enforce_cross_vendor_qa,
+			auto_publish_noindex = EXCLUDED.auto_publish_noindex,
 			research_prompt = EXCLUDED.research_prompt,
 			draft_prompt = EXCLUDED.draft_prompt,
 			qa_prompt = EXCLUDED.qa_prompt,
@@ -156,6 +172,8 @@ func (s *Service) UpdateLoopConfig(ctx context.Context, cfg LoopConfig) (LoopCon
 		cfg.AutoApproveTopic, cfg.RunResearch, cfg.RunDraft, cfg.RunQA,
 		cfg.AutoReviseOnQAFail, int16(cfg.MaxQAAutoRevisions), cfg.AllowWebSearchOnRevision,
 		int32(cfg.StageTimeoutMinutes), int16(cfg.MaxConcurrentRuns),
+		strings.TrimSpace(cfg.QAProviderID), strings.TrimSpace(cfg.QAModel),
+		cfg.EnforceCrossVendorQA, cfg.AutoPublishNoIndex,
 		strings.TrimSpace(cfg.ResearchPrompt), strings.TrimSpace(cfg.DraftPrompt),
 		strings.TrimSpace(cfg.QAPrompt), strings.TrimSpace(cfg.RevisionPrompt),
 	)
@@ -726,6 +744,13 @@ func (s *Service) executeE2E(
 			}
 		}
 		logSink.WriteString("✓ Đã tạo xong bản nháp tiếng Việt.\n")
+		if articleID != nil {
+			effDraftModel := strings.TrimSpace(modelOverride)
+			if effDraftModel == "" {
+				effDraftModel = strings.TrimSpace(spec.DefaultModel)
+			}
+			_, _ = s.pool.Exec(ctx, `UPDATE articles SET draft_provider = $2, draft_model = $3 WHERE id = $1`, *articleID, spec.ID, effDraftModel)
+		}
 		if articleID != nil && s.mediaSvc != nil {
 			if _, _, stepsCount, dErr := s.GenerateAndInsertDiagram(ctx, *articleID, createdBy); dErr == nil {
 				logSink.WriteString(fmt.Sprintf("✓ Đã tự động tạo và chèn ảnh sơ đồ hướng dẫn (%d bước).\n", stepsCount))
@@ -734,30 +759,19 @@ func (s *Service) executeE2E(
 		updateStage("draft", "completed", "Đã tạo bản nháp & sơ đồ")
 	}
 
-	// Stage 4: QA (and optional auto-revise loop)
+	// Stage 4: Cross-Vendor QA + Claim-Level Quote Verification + Recommendation Check + Auto-Publish NoIndex
 	if cfg.RunQA && articleID != nil {
-		runQAOnce := func() (bool, int, string, error) {
-			updateStage("qa", "running", "Đang kiểm định chất lượng & đối chiếu nguồn")
-			logSink.WriteString("\n── Bước 4: AI kiểm định chất lượng (QA) ──\n")
-			job, err := s.factory.CreateJob(ctx, handoff.CreateJobInput{
-				Step:      handoff.StepQA,
-				EntityIDs: []uuid.UUID{*articleID},
-				CreatedBy: createdBy,
-			})
-			if err != nil {
-				return false, 0, "", err
-			}
-			res, err := s.runJobWithRetry(ctx, "QA", job.ID, job.PromptPackMarkdown, false, spec, binPath, modelOverride, createdBy, logSink, flushLogs)
-			if err != nil {
-				return false, 0, "", err
-			}
-			passed, _ := res.Summary["passed"].(bool)
-			score, _ := res.Summary["quality_score"].(int)
-			revReq, _ := res.Summary["revision_request"].(string)
-			return passed, score, revReq, nil
+		effDraftModel := strings.TrimSpace(modelOverride)
+		if effDraftModel == "" {
+			effDraftModel = strings.TrimSpace(spec.DefaultModel)
+		}
+		runQAOnce := func() (UpgradedQAResult, error) {
+			updateStage("qa", "running", "QA chéo hãng · đối chiếu quote nguyên văn · kiểm tra khuyến nghị nguồn")
+			logSink.WriteString("\n── Bước 4: Kiểm định QA nâng cao (Chéo hãng + Quote + Khuyến nghị) ──\n")
+			return s.RunUpgradedQAForArticle(ctx, *articleID, spec.ID, effDraftModel, "", "", createdBy, logSink, flushLogs)
 		}
 
-		passed, score, revReq, err := runQAOnce()
+		qaRes, err := runQAOnce()
 		if err != nil {
 			var naErr *handoff.NeedsAttentionError
 			if errors.As(err, &naErr) {
@@ -771,19 +785,23 @@ func (s *Service) executeE2E(
 			failE2E("qa", st, "Lỗi bước QA: "+err.Error())
 			return
 		}
-		updateStage("qa", "completed", fmt.Sprintf("Điểm QA: %d/100 (đạt: %v)", score, passed))
-		logSink.WriteString(fmt.Sprintf("✓ QA hoàn tất: %d/100 (passed=%v).\n", score, passed))
+		passed := qaRes.Passed
+		score := qaRes.QualityScore
+		revReq := qaRes.RevisionRequest
+		qaSummary := fmt.Sprintf("QA %s (%s): %d/100 · Quote %d/%d · Cờ lỗi: %d", qaRes.QAProvider, qaRes.QAVendor, score, qaRes.VerifiedClaimsCount, qaRes.TotalClaimsCount, qaRes.BlockingFlagsCount)
+		updateStage("qa", "completed", qaSummary)
+		logSink.WriteString(fmt.Sprintf("✓ %s (passed=%v, index_status=%s).\n", qaSummary, passed, qaRes.IndexStatus))
 
 		if cfg.AutoReviseOnQAFail && cfg.MaxQAAutoRevisions > 0 {
 			if passed {
 				updateStage("auto_revise", "skipped", "QA đã đạt ngay lần đầu")
 			} else {
 				for attempt := 1; attempt <= cfg.MaxQAAutoRevisions && !passed; attempt++ {
-					updateStage("auto_revise", "running", fmt.Sprintf("Tự sửa lần %d theo góp ý QA", attempt))
+					updateStage("auto_revise", "running", fmt.Sprintf("Tự sửa lần %d theo góp ý QA & cờ khuyến nghị", attempt))
 					logSink.WriteString(fmt.Sprintf("\n── Bước 5: Tự sửa bài theo QA (lần %d) ──\n", attempt))
 					instr := revReq
 					if strings.TrimSpace(instr) == "" {
-						instr = "Sửa các điểm chưa đạt theo kiểm định QA, tăng tính chính xác kỹ thuật và độ tự nhiên tiếng Việt."
+						instr = "Sửa các điểm chưa đạt theo kiểm định QA, bổ sung trích dẫn nguyên văn khớp nguồn và xử lý toàn bộ cờ khuyến nghị."
 					}
 					if _, rErr := s.reviseArticleSync(ctx, *articleID, instr, spec, binPath, modelOverride, cfg.AllowWebSearchOnRevision, logSink, flushLogs); rErr != nil {
 						var naErr *handoff.NeedsAttentionError
@@ -794,12 +812,15 @@ func (s *Service) executeE2E(
 						failE2E("auto_revise", "failed", "Lỗi tự sửa theo QA: "+rErr.Error())
 						return
 					}
-					passed, score, revReq, err = runQAOnce()
+					qaRes, err = runQAOnce()
 					if err != nil {
 						failE2E("qa", "failed", "Lỗi QA lại sau tự sửa: "+err.Error())
 						return
 					}
-					updateStage("qa", "completed", fmt.Sprintf("Điểm QA sau sửa: %d/100 (đạt: %v)", score, passed))
+					passed = qaRes.Passed
+					score = qaRes.QualityScore
+					revReq = qaRes.RevisionRequest
+					updateStage("qa", "completed", fmt.Sprintf("QA sau sửa: %d/100 · Quote %d/%d · Cờ lỗi: %d", score, qaRes.VerifiedClaimsCount, qaRes.TotalClaimsCount, qaRes.BlockingFlagsCount))
 				}
 				updateStage("auto_revise", "completed", "Đã tự sửa theo góp ý QA")
 			}
@@ -1164,6 +1185,20 @@ func (s *Service) reviseArticleSync(
 	if err != nil {
 		return rawOut, fmt.Errorf("không lưu được bản sửa vào DB: %w", err)
 	}
+	if len(parsed.ClaimsToSources) > 0 {
+		claimEntries := make([]pipeline.ClaimEntry, 0, len(parsed.ClaimsToSources))
+		for idx, c := range parsed.ClaimsToSources {
+			claimEntries = append(claimEntries, pipeline.ClaimEntry{
+				ID:        fmt.Sprintf("claim-%d", idx+1),
+				Claim:     strings.TrimSpace(c.Claim),
+				SourceURL: strings.TrimSpace(c.SourceURL),
+				Quote:     strings.TrimSpace(c.Quote),
+			})
+		}
+		if claimBytes, mErr := json.Marshal(claimEntries); mErr == nil {
+			_, _ = s.pool.Exec(ctx, `UPDATE articles SET claim_map_json = $2 WHERE id = $1`, articleID, claimBytes)
+		}
+	}
 	return rawOut, nil
 }
 
@@ -1214,7 +1249,7 @@ func buildRevisionPrompt(
 		slug, title, metaTitle, metaDesc, directAnswer, scopeLim, strings.Join(tags, ", "), bodyMD)
 
 	b.WriteString("## Định dạng đầu ra BẮT BUỘC\n")
-	b.WriteString("Trả về đầy đủ bài viết đã chỉnh sửa bắt đầu bằng `---` (YAML front-matter gồm `slug`, `title`, `meta_title`, `meta_description`, `direct_answer`, `scope_limitations`, `tags`), thân bài Markdown (giữ nguyên mọi ảnh `![...](/uploads/...)` hiện có trừ khi được yêu cầu xóa), và kết thúc bằng bảng `## Claims-to-Sources` (`| Claim | Source URL |`).\n")
+	b.WriteString("Trả về đầy đủ bài viết đã chỉnh sửa bắt đầu bằng `---` (YAML front-matter gồm `slug`, `title`, `meta_title`, `meta_description`, `direct_answer`, `scope_limitations`, `tags`), thân bài Markdown (giữ nguyên mọi ảnh `![...](/uploads/...)` hiện có trừ khi được yêu cầu xóa), và kết thúc bằng bảng 3 cột `## Claims-to-Sources` (`| Claim | Source URL | Supporting Quote |` — cột `Supporting Quote` PHẢI là trích dẫn nguyên văn copy chính xác từng chữ từ trang nguồn gốc).\n")
 	return b.String()
 }
 

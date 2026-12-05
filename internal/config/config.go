@@ -97,6 +97,6 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		ShutdownTimeout:        15 * time.Second,
 		BootstrapAdminEmail:    strings.ToLower(get("BOOTSTRAP_ADMIN_EMAIL", "")),
 		BootstrapAdminPassword: get("BOOTSTRAP_ADMIN_PASSWORD", ""),
-		BootstrapAdminName:     get("BOOTSTRAP_ADMIN_NAME", "Minh Hoàng"),
+		BootstrapAdminName:     get("BOOTSTRAP_ADMIN_NAME", "Ban biên tập Hỏi Đúng Chỗ"),
 	}, nil
 }

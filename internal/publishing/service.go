@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
+	"github.com/orca/query-forge/internal/ai"
 	"github.com/orca/query-forge/internal/auth"
 	"github.com/orca/query-forge/internal/db/sqlc"
 	"github.com/orca/query-forge/internal/jobs"
@@ -28,6 +29,7 @@ import (
 
 var (
 	ErrNotEligibleToPublish = errors.New("article must be approved (ready_to_publish) with a complete human fact-check checklist before publishing")
+	ErrUnresolvedQAFlags    = errors.New("article has unresolved verification flags and cannot be published")
 	ErrDailyPublishCapHit   = errors.New("daily publish cap reached for today")
 )
 
@@ -141,6 +143,100 @@ func (s *Service) triggerRevalidate(clusterSlug, articleSlug string) {
 	}()
 }
 
+// RevalidateArticlePath looks up the cluster slug and triggers ISR revalidation
+// for the article, its cluster hub, homepage, and sitemap.
+func (s *Service) RevalidateArticlePath(ctx context.Context, clusterID uuid.UUID, slug string) {
+	clusterSlug := ""
+	if c, err := s.queries.GetClusterByID(ctx, clusterID); err == nil {
+		clusterSlug = c.Slug
+	}
+	s.triggerRevalidate(clusterSlug, slug)
+}
+
+// AutoPublishNoIndex publishes an article automatically in NOINDEX mode right
+// after QA completes with zero unresolved blocking flags. Human approval (with
+// the 3-claim verification gate) is still required to switch index_status -> 'index'.
+func (s *Service) AutoPublishNoIndex(ctx context.Context, articleID uuid.UUID, publisherID pgtype.UUID) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	qtx := s.queries.WithTx(tx)
+
+	art, err := qtx.GetArticleByID(ctx, articleID)
+	if err != nil {
+		return err
+	}
+	var flagsRaw []byte
+	if err := tx.QueryRow(ctx, `SELECT qa_flags_json FROM articles WHERE id = $1`, articleID).Scan(&flagsRaw); err == nil {
+		if pipeline.CountUnresolvedBlockingFlags(flagsRaw) > 0 {
+			return ErrUnresolvedQAFlags
+		}
+	}
+
+	if rep, rErr := qtx.GetResearchReportByTopicID(ctx, art.TopicID); rErr == nil {
+		var sources []ai.ResearchSource
+		var refs []ai.ReferenceItem
+		_ = json.Unmarshal(rep.SourcesJson, &sources)
+		_ = json.Unmarshal(art.ReferencesJson, &refs)
+		qa := pipeline.RunDeterministicQA(art.DirectAnswer, art.ScopeLimitations, art.BodyMarkdown, refs, sources)
+		if !qa.Passed {
+			return errors.New("deterministic QA failed: " + qa.RevisionRequest)
+		}
+	}
+
+	nextVer, err := qtx.NextArticleVersionNumber(ctx, art.ID)
+	if err != nil {
+		return err
+	}
+	if _, err := qtx.InsertArticleVersion(ctx, sqlc.InsertArticleVersionParams{
+		ArticleID:          art.ID,
+		VersionNumber:      nextVer,
+		Slug:               art.Slug,
+		Title:              art.Title,
+		MetaTitle:          art.MetaTitle,
+		MetaDescription:    art.MetaDescription,
+		DirectAnswer:       art.DirectAnswer,
+		ScopeLimitations:   art.ScopeLimitations,
+		BodyMarkdown:       art.BodyMarkdown,
+		FaqJson:            art.FaqJson,
+		ReferencesJson:     art.ReferencesJson,
+		AffiliateToolsJson: art.AffiliateToolsJson,
+		ChangeNote:         "Tự động xuất bản chế độ noindex sau khi qua kiểm định QA tự động (chờ biên tập viên duyệt để lập chỉ mục).",
+		PublishedBy:        publisherID,
+	}); err != nil {
+		return err
+	}
+
+	publishedArt, err := qtx.MarkArticlePublished(ctx, art.ID)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE articles SET index_status = 'noindex' WHERE id = $1`, art.ID); err != nil {
+		return err
+	}
+	_, _ = qtx.InsertPublishEvent(ctx, sqlc.InsertPublishEventParams{
+		SiteID:           art.SiteID,
+		ArticleID:        art.ID,
+		IdempotencyKey:   "autonoindex:" + art.ID.String() + ":" + uuid.NewString(),
+		Action:           "auto_publish_noindex",
+		IsInitialPublish: !art.PublishedAt.Valid,
+	})
+	if err := qtx.RecountClusterPublishedArticles(ctx, art.ClusterID); err != nil {
+		return err
+	}
+	clusterSlug := ""
+	if c, cErr := qtx.GetClusterByID(ctx, art.ClusterID); cErr == nil {
+		clusterSlug = c.Slug
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.triggerRevalidate(clusterSlug, publishedArt.Slug)
+	return nil
+}
+
 type PublishResult struct {
 	Article    sqlc.Article        `json:"article"`
 	Version    sqlc.ArticleVersion `json:"version"`
@@ -195,6 +291,15 @@ func (s *Service) PublishArticle(ctx context.Context, articleID uuid.UUID, idemp
 	art, err := qtx.GetArticleByID(ctx, articleID)
 	if err != nil {
 		return PublishResult{}, err
+	}
+
+	// Hard gate: never publish an article with unresolved blocking QA/claim/recommendation flags.
+	var flagsRaw []byte
+	var currentIndexStatus string
+	if err := tx.QueryRow(ctx, `SELECT qa_flags_json, index_status FROM articles WHERE id = $1`, articleID).Scan(&flagsRaw, &currentIndexStatus); err == nil {
+		if pipeline.CountUnresolvedBlockingFlags(flagsRaw) > 0 {
+			return PublishResult{}, ErrUnresolvedQAFlags
+		}
 	}
 
 	if art.Status != "ready_to_publish" && art.Status != "scheduled" && art.Status != "published" {
@@ -350,6 +455,8 @@ func (s *Service) HandlePublishArticle(w http.ResponseWriter, r *http.Request) {
 	res, err := s.PublishArticle(r.Context(), id, req.IdempotencyKey, req.ChangeNote, pubBy)
 	if err != nil {
 		switch {
+		case errors.Is(err, ErrUnresolvedQAFlags):
+			writeJSONError(w, http.StatusConflict, err.Error())
 		case errors.Is(err, ErrNotEligibleToPublish):
 			writeJSONError(w, http.StatusConflict, err.Error())
 		case errors.Is(err, ErrDailyPublishCapHit):
@@ -495,8 +602,28 @@ func (s *Service) HandlePublicArticleDetail(w http.ResponseWriter, r *http.Reque
 			filteredRelated = append(filteredRelated, rel)
 		}
 	}
+
+	indexStatus := "noindex"
+	if s.pool != nil {
+		_ = s.pool.QueryRow(r.Context(), `SELECT index_status FROM articles WHERE id = $1`, art.ID).Scan(&indexStatus)
+		if indexStatus == "" {
+			indexStatus = "noindex"
+		}
+	}
+	var refs []ai.ReferenceItem
+	_ = json.Unmarshal(art.ReferencesJson, &refs)
+
+	type publicArticleWithIndex struct {
+		sqlc.GetPublishedArticleBySlugRow
+		IndexStatus     string `json:"index_status"`
+		ReferencesCount int    `json:"references_count"`
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"article":  art,
+		"article": publicArticleWithIndex{
+			GetPublishedArticleBySlugRow: art,
+			IndexStatus:                  indexStatus,
+			ReferencesCount:              len(refs),
+		},
 		"versions": versions,
 		"comments": groupPublicComments(commentRows),
 		"related":  filteredRelated,
@@ -571,6 +698,19 @@ func (s *Service) HandlePublicSitemap(w http.ResponseWriter, r *http.Request) {
 		SiteMinArticles: siteRow.HubMinPublishedArticles,
 	})
 
+	indexableArticleIDs := map[uuid.UUID]bool{}
+	if s.pool != nil {
+		if rows, qErr := s.pool.Query(r.Context(), `SELECT id FROM articles WHERE site_id = $1 AND status = 'published' AND index_status = 'index'`, siteRow.ID); qErr == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var aid uuid.UUID
+				if rows.Scan(&aid) == nil {
+					indexableArticleIDs[aid] = true
+				}
+			}
+		}
+	}
+
 	type entry struct {
 		Path    string    `json:"path"`
 		LastMod time.Time `json:"last_mod"`
@@ -580,6 +720,9 @@ func (s *Service) HandlePublicSitemap(w http.ResponseWriter, r *http.Request) {
 		entries = append(entries, entry{Path: "/" + h.Slug, LastMod: h.UpdatedAt})
 	}
 	for _, a := range articles {
+		if s.pool != nil && !indexableArticleIDs[a.ID] {
+			continue
+		}
 		entries = append(entries, entry{Path: "/" + a.ClusterSlug + "/" + a.Slug, LastMod: a.UpdatedAt})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
@@ -619,6 +762,11 @@ func (s *Service) HandlePublicReportError(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusInternalServerError, "failed to record report")
 		return
 	}
+	// Revert article to noindex until re-approved after a reader reports inaccurate/outdated content.
+	if s.pool != nil {
+		_, _ = s.pool.Exec(r.Context(), `UPDATE articles SET index_status = 'noindex', updated_at = NOW() WHERE id = $1`, art.ID)
+	}
+	s.RevalidateArticlePath(r.Context(), art.ClusterID, art.Slug)
 	writeJSON(w, http.StatusCreated, map[string]any{"report": rep})
 }
 

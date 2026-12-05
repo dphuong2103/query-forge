@@ -54,6 +54,10 @@ export interface LoopConfigView {
   allow_web_search_on_revision: boolean;
   stage_timeout_minutes: number;
   max_concurrent_runs: number;
+  qa_provider_id: string;
+  qa_model: string;
+  enforce_cross_vendor_qa: boolean;
+  auto_publish_noindex: boolean;
   research_prompt: string;
   draft_prompt: string;
   qa_prompt: string;
@@ -70,6 +74,10 @@ const FALLBACK_LOOP_CONFIG: LoopConfigView = {
   allow_web_search_on_revision: true,
   stage_timeout_minutes: 0,
   max_concurrent_runs: 3,
+  qa_provider_id: "",
+  qa_model: "",
+  enforce_cross_vendor_qa: true,
+  auto_publish_noindex: true,
   research_prompt: "",
   draft_prompt: "",
   qa_prompt: "",
@@ -770,6 +778,129 @@ export default function CLIRunnerClient({
                   <span className="font-medium">{label}</span>
                 </label>
               ))}
+            </div>
+
+            {/* Cross-Vendor QA & Auto-Publish NoIndex Configuration */}
+            <div className="rounded border border-primary/40 bg-primary-container/20 p-3 flex flex-col gap-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-light-admin-on-surface">
+                  QA chéo hãng (Cross-Vendor QA) &amp; Tự xuất bản noindex
+                </span>
+                <span className="font-code text-[11px] text-primary">
+                  Chống AI tự chấm bài của chính mình
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(loopCfg.enforce_cross_vendor_qa)}
+                    onChange={(e) =>
+                      setLoopCfg((prev) => ({
+                        ...prev,
+                        enforce_cross_vendor_qa: e.target.checked,
+                      }))
+                    }
+                    className="mt-0.5 rounded border-light-admin-border text-primary"
+                  />
+                  <span>
+                    <strong className="block">
+                      Bắt buộc mô hình QA khác hãng với mô hình viết bài
+                    </strong>
+                    <span className="text-[11px] text-light-admin-on-surface-variant">
+                      VD: Viết bằng OpenAI GPT-5 → QA &amp; rà khuyến nghị bằng Anthropic Claude hoặc Google Gemini.
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(loopCfg.auto_publish_noindex)}
+                    onChange={(e) =>
+                      setLoopCfg((prev) => ({
+                        ...prev,
+                        auto_publish_noindex: e.target.checked,
+                      }))
+                    }
+                    className="mt-0.5 rounded border-light-admin-border text-primary"
+                  />
+                  <span>
+                    <strong className="block">
+                      Tự xuất bản ở chế độ noindex sau khi qua QA (0 cờ lỗi)
+                    </strong>
+                    <span className="text-[11px] text-light-admin-on-surface-variant">
+                      Bài chỉ chuyển sang index khi biên tập viên kiểm tra đủ 3 luận điểm chính; bài bị «Báo nội dung sai» tự quay về noindex.
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="font-medium">
+                    Nhà cung cấp riêng cho bước QA (để trống = tự chọn hãng khác)
+                  </span>
+                  <select
+                    value={loopCfg.qa_provider_id || ""}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      const chosen = providers.find((p) => p.id === nextId);
+                      setLoopCfg((prev) => ({
+                        ...prev,
+                        qa_provider_id: nextId,
+                        qa_model: nextId
+                          ? chosen?.default_model || ""
+                          : "",
+                      }));
+                    }}
+                    className="rounded border border-light-admin-border bg-light-surface-card px-2.5 py-1.5"
+                  >
+                    <option value="">
+                      Tự động chọn hãng khác với mô hình viết bài (Khuyến nghị)
+                    </option>
+                    {providers
+                      .filter((p) => p.installed && p.authenticated)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.display_name} ✓
+                        </option>
+                      ))}
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-medium">
+                    Model riêng cho bước QA (VD: anthropic/claude-sonnet-4.5 hoặc gemini-2.5-pro)
+                  </span>
+                  <input
+                    list="qa-provider-models-datalist"
+                    value={loopCfg.qa_model || ""}
+                    onChange={(e) =>
+                      setLoopCfg((prev) => ({
+                        ...prev,
+                        qa_model: e.target.value,
+                      }))
+                    }
+                    placeholder="Để trống = tự chọn model khác hãng"
+                    className="rounded border border-light-admin-border bg-light-surface-card px-2.5 py-1.5 font-code"
+                  />
+                  <datalist id="qa-provider-models-datalist">
+                    {(
+                      providers.find((p) => p.id === loopCfg.qa_provider_id)
+                        ?.available_models || [
+                        "anthropic/claude-sonnet-4.5",
+                        "google/gemini-2.5-pro",
+                        "openai/gpt-5",
+                        "deepseek/deepseek-r1",
+                      ]
+                    ).map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                </label>
+              </div>
             </div>
 
             <div className="rounded border border-light-admin-border bg-light-admin-surface p-3 flex flex-col gap-2.5 text-xs">

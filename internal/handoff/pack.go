@@ -229,8 +229,9 @@ func BuildResearchPack(jobID, topicID uuid.UUID, topicVI, clusterSlug, systemPro
   ],
   "claims": [
     {
-      "claim": "Luận điểm kỹ thuật cụ thể (kèm con số/cú pháp/bước thực hiện chính xác)",
-      "source_url": "%s"
+      "claim": "Luận điểm kỹ thuật cụ thể (kèm con số/cú pháp/menu/thời hạn/bước thực hiện chính xác)",
+      "source_url": "%s",
+      "quote": "Trích dẫn nguyên văn copy chính xác từng chữ (ngôn ngữ gốc) từ trang nguồn ở trên chứng minh luận điểm này"
     }
   ],
   "conflicts": [
@@ -270,9 +271,13 @@ func BuildDraftPack(jobID uuid.UUID, systemPrompt string, ctx DraftContext) stri
 		}
 		fmt.Fprintf(&b, "- **%s**: `%s` (Truy cập: %s)\n", s.Title, s.URL, s.AccessedAt)
 	}
-	b.WriteString("\n### Luận điểm đã kiểm chứng\n")
+	b.WriteString("\n### Luận điểm & Trích dẫn gốc từ báo cáo nghiên cứu\n")
 	for _, c := range ctx.Claims {
-		fmt.Fprintf(&b, "- %s (`%s`)\n", c.Claim, c.SourceURL)
+		if strings.TrimSpace(c.Quote) != "" {
+			fmt.Fprintf(&b, "- %s (`%s`) — Quote: \"%s\"\n", c.Claim, c.SourceURL, strings.TrimSpace(c.Quote))
+		} else {
+			fmt.Fprintf(&b, "- %s (`%s`)\n", c.Claim, c.SourceURL)
+		}
 	}
 	if len(ctx.Conflicts) > 0 {
 		b.WriteString("\n### Lưu ý / Giới hạn cần nêu rõ\n")
@@ -296,6 +301,7 @@ func BuildDraftPack(jobID uuid.UUID, systemPrompt string, ctx DraftContext) stri
 	b.WriteString("- [ ] Tiếng Việt tự nhiên, không dịch máy, trả lời trực diện ngay trong `direct_answer`.\n")
 	b.WriteString("- [ ] Có mục `scope_limitations` nêu rõ phạm vi và giới hạn (tổng hợp tài liệu chính thức, không thử nghiệm vật lý).\n")
 	b.WriteString("- [ ] Tối thiểu 2 tiêu đề `##` và tối thiểu 120 từ nội dung thực tế, có ví dụ / khối mã khi hữu ích.\n")
+	b.WriteString("- [ ] Bảng `## Claims-to-Sources` có đủ 3 cột `| Claim | Source URL | Supporting Quote |` cho **MỌI** khẳng định sự thật (con số, giới hạn, đường dẫn menu, thời hạn, câu lệnh, bản ghi DNS). Cột `Supporting Quote` PHẢI là trích dẫn **nguyên văn đúng từng chữ** từ trang nguồn gốc (không tự diễn giải, không dịch) để hệ thống kiểm tra tự động bằng so khớp chuỗi.\n")
 	b.WriteString("- [ ] Mọi URL trong bảng `## Claims-to-Sources` đều nằm chính xác trong danh sách URL ở trên.\n\n")
 
 	b.WriteString("## Định dạng đầu ra BẮT BUỘC (Markdown có YAML front-matter + bảng `## Claims-to-Sources`)\n\n")
@@ -328,9 +334,9 @@ Kiểm tra lại cấu hình để đảm bảo hoạt động ổn định.
 
 ## Claims-to-Sources
 
-| Claim | Source URL |
-|---|---|
-| Luận điểm kỹ thuật thứ nhất đã được nêu trong bài | %s |
+| Claim | Source URL | Supporting Quote |
+|---|---|---|
+| Luận điểm kỹ thuật cụ thể thứ nhất (con số / giới hạn / lệnh / đường dẫn menu) đã nêu trong bài | %s | Exact verbatim sentence copied word-for-word from the official source page |
 `, jobID.String(), ctx.TopicID.String(), ctx.ClusterSlug, firstURL)
 	b.WriteString("````\n")
 	return b.String()

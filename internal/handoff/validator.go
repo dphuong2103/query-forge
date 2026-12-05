@@ -690,6 +690,11 @@ func extractClaimsToSourcesTable(body string) (string, []ai.ResearchClaim, bool)
 		}
 		c0 := strings.TrimSpace(cols[0])
 		c1 := strings.Trim(strings.TrimSpace(cols[1]), "` ")
+		c2 := ""
+		if len(cols) >= 3 {
+			c2 = strings.TrimSpace(cols[2])
+			c2 = strings.Trim(c2, "`\"'“”‘’ ")
+		}
 		// Skip header and separator rows
 		lower0 := strings.ToLower(c0)
 		if lower0 == "claim" || lower0 == "luận điểm" || strings.Trim(c0, "-: ") == "" {
@@ -704,6 +709,7 @@ func extractClaimsToSourcesTable(body string) (string, []ai.ResearchClaim, bool)
 		claims = append(claims, ai.ResearchClaim{
 			Claim:     c0,
 			SourceURL: strings.TrimSpace(c1),
+			Quote:     c2,
 		})
 	}
 

@@ -241,7 +241,7 @@ func run() error {
 	adminPassword := strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_PASSWORD"))
 	adminName := strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_NAME"))
 	if adminName == "" {
-		adminName = "Minh Hoàng"
+		adminName = "Ban biên tập Hỏi Đúng Chỗ"
 	}
 
 	if adminEmail != "" && adminPassword != "" {

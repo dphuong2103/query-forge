@@ -54,6 +54,10 @@ type AutoCLIRunner interface {
 	AutoStartForJob(ctx context.Context, handoffJobID uuid.UUID, createdBy pgtype.UUID) (any, error)
 }
 
+type ArticleRevalidator interface {
+	RevalidateArticlePath(ctx context.Context, clusterID uuid.UUID, slug string)
+}
+
 type Service struct {
 	pool           *pgxpool.Pool
 	queries        *sqlc.Queries
@@ -62,6 +66,7 @@ type Service struct {
 	router         *ai.ProviderRouter
 	handoffCreator HandoffCreator
 	autoCLIRunner  AutoCLIRunner
+	revalidator    ArticleRevalidator
 	logger         *slog.Logger
 }
 
@@ -71,6 +76,10 @@ func (s *Service) SetHandoffCreator(hc HandoffCreator) {
 
 func (s *Service) SetAutoCLIRunner(r AutoCLIRunner) {
 	s.autoCLIRunner = r
+}
+
+func (s *Service) SetRevalidator(r ArticleRevalidator) {
+	s.revalidator = r
 }
 
 func NewService(pool *pgxpool.Pool, queries *sqlc.Queries, riverClient *river.Client[pgx.Tx], fetcher *ai.SafeFetcher, provider ai.Provider, logger *slog.Logger) *Service {
@@ -558,6 +567,72 @@ func (s *Service) HandleListResearch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"reports": reports})
 }
 
+type articleExtraMeta struct {
+	DraftProvider           string            `json:"draft_provider"`
+	DraftModel              string            `json:"draft_model"`
+	QAProvider              string            `json:"qa_provider"`
+	QAModel                 string            `json:"qa_model"`
+	ClaimMapJSON            []ClaimEntry      `json:"claim_map_json"`
+	TopClaims               []ClaimEntry      `json:"top_claims"`
+	QAFlagsJSON             []QAFlag          `json:"qa_flags_json"`
+	UnresolvedBlockingFlags int               `json:"unresolved_blocking_flags"`
+	HumanClaimChecksJSON    []HumanClaimCheck `json:"human_claim_checks_json"`
+	IndexStatus             string            `json:"index_status"`
+}
+
+func (s *Service) loadArticleExtraMeta(ctx context.Context, articleID uuid.UUID) articleExtraMeta {
+	meta := articleExtraMeta{
+		ClaimMapJSON:         []ClaimEntry{},
+		TopClaims:            []ClaimEntry{},
+		QAFlagsJSON:          []QAFlag{},
+		HumanClaimChecksJSON: []HumanClaimCheck{},
+		IndexStatus:          "noindex",
+	}
+	if s.pool == nil {
+		return meta
+	}
+	var claimsRaw, flagsRaw, checksRaw []byte
+	err := s.pool.QueryRow(ctx, `
+		SELECT draft_provider, draft_model, qa_provider, qa_model,
+		       claim_map_json, qa_flags_json, human_claim_checks_json, index_status
+		FROM articles WHERE id = $1
+	`, articleID).Scan(
+		&meta.DraftProvider, &meta.DraftModel, &meta.QAProvider, &meta.QAModel,
+		&claimsRaw, &flagsRaw, &checksRaw, &meta.IndexStatus,
+	)
+	if err != nil {
+		return meta
+	}
+	if c := ParseClaimMap(claimsRaw); c != nil {
+		meta.ClaimMapJSON = c
+		meta.TopClaims = SelectTopClaimsForReview(c, 3)
+		if meta.TopClaims == nil {
+			meta.TopClaims = []ClaimEntry{}
+		}
+	}
+	if f := ParseQAFlags(flagsRaw); f != nil {
+		meta.QAFlagsJSON = f
+	}
+	meta.UnresolvedBlockingFlags = CountUnresolvedBlockingFlags(flagsRaw)
+	if hc := ParseHumanClaimChecks(checksRaw); hc != nil {
+		meta.HumanClaimChecksJSON = hc
+	}
+	if meta.IndexStatus == "" {
+		meta.IndexStatus = "noindex"
+	}
+	return meta
+}
+
+type enrichedArticleListItem struct {
+	sqlc.ListArticlesBySiteRow
+	articleExtraMeta
+}
+
+type enrichedArticleDetail struct {
+	sqlc.Article
+	articleExtraMeta
+}
+
 func (s *Service) HandleListArticles(w http.ResponseWriter, r *http.Request) {
 	siteRow, err := s.queries.GetSiteBySlug(r.Context(), site.DefaultSiteSlug)
 	if err != nil {
@@ -569,7 +644,14 @@ func (s *Service) HandleListArticles(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "failed to load articles")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"articles": articles})
+	enriched := make([]enrichedArticleListItem, 0, len(articles))
+	for _, a := range articles {
+		enriched = append(enriched, enrichedArticleListItem{
+			ListArticlesBySiteRow: a,
+			articleExtraMeta:      s.loadArticleExtraMeta(r.Context(), a.ID),
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"articles": enriched})
 }
 
 func (s *Service) HandleGetArticleDetail(w http.ResponseWriter, r *http.Request) {
@@ -586,8 +668,12 @@ func (s *Service) HandleGetArticleDetail(w http.ResponseWriter, r *http.Request)
 	report, _ := s.queries.GetResearchReportByTopicID(r.Context(), article.TopicID)
 	reviews, _ := s.queries.ListQAReviewsByArticle(r.Context(), article.ID)
 	versions, _ := s.queries.ListArticleVersions(r.Context(), article.ID)
+	extra := s.loadArticleExtraMeta(r.Context(), article.ID)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"article":         article,
+		"article": enrichedArticleDetail{
+			Article:          article,
+			articleExtraMeta: extra,
+		},
 		"research_report": report,
 		"qa_reviews":      reviews,
 		"versions":        versions,
@@ -696,8 +782,9 @@ func (s *Service) HandleRunQA(w http.ResponseWriter, r *http.Request) {
 }
 
 type approveArticleRequest struct {
-	Checklist       HumanChecklist `json:"checklist"`
-	ReviewerMinutes int32          `json:"reviewer_minutes"`
+	Checklist       HumanChecklist    `json:"checklist"`
+	ClaimChecks     []HumanClaimCheck `json:"claim_checks"`
+	ReviewerMinutes int32             `json:"reviewer_minutes"`
 }
 
 func (s *Service) HandleApproveArticle(w http.ResponseWriter, r *http.Request) {
@@ -707,12 +794,8 @@ func (s *Service) HandleApproveArticle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req approveArticleRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<18)).Decode(&req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-	if !req.Checklist.IsComplete() {
-		writeJSONError(w, http.StatusBadRequest, "all 4 human fact-check checklist items must be confirmed before approval")
 		return
 	}
 	if req.ReviewerMinutes < 0 {
@@ -720,12 +803,39 @@ func (s *Service) HandleApproveArticle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Ensure deterministic QA passes on current content before allowing human sign-off.
 	article, err := s.queries.GetArticleByID(r.Context(), id)
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "article not found")
 		return
 	}
+
+	// Enforce zero unresolved blocking flags before allowing human approval / indexing.
+	extra := s.loadArticleExtraMeta(r.Context(), id)
+	if extra.UnresolvedBlockingFlags > 0 {
+		writeJSONError(w, http.StatusConflict, fmt.Sprintf("Bài viết còn %d cờ kiểm chứng chưa xử lý (trích dẫn không khớp hoặc bỏ sót khuyến nghị nguồn) — không thể duyệt.", extra.UnresolvedBlockingFlags))
+		return
+	}
+
+	// Require the 3 most important claims ("quote found in source") to be checked whenever a claim map exists
+	// (or claim_checks are submitted). Fall back to legacy 4-item checklist only for legacy tests without claims.
+	if len(extra.ClaimMapJSON) > 0 || len(req.ClaimChecks) > 0 {
+		if !ClaimChecksComplete(req.ClaimChecks, extra.ClaimMapJSON) {
+			writeJSONError(w, http.StatusBadRequest, "Phải tick xác nhận đủ 3 luận điểm quan trọng nhất («quote found in source») trước khi duyệt lập chỉ mục.")
+			return
+		}
+		// Mark human checklist complete as well for publishing compatibility.
+		req.Checklist = HumanChecklist{
+			SourcesVerified:   true,
+			NoFakeTesting:     true,
+			NaturalVietnamese: true,
+			ScopeVerified:     true,
+		}
+	} else if !req.Checklist.IsComplete() {
+		writeJSONError(w, http.StatusBadRequest, "Vui lòng chạy QA nâng cao để tạo 3 luận điểm kiểm chứng (hoặc xác nhận đủ checklist) trước khi duyệt.")
+		return
+	}
+
+	// Ensure deterministic QA passes on current content before allowing human sign-off.
 	report, err := s.queries.GetResearchReportByTopicID(r.Context(), article.TopicID)
 	if err != nil {
 		writeJSONError(w, http.StatusConflict, "research report missing")
@@ -746,6 +856,9 @@ func (s *Service) HandleApproveArticle(w http.ResponseWriter, r *http.Request) {
 		reviewerID = pgtype.UUID{Bytes: admin.ID, Valid: true}
 	}
 	checkBytes, _ := json.Marshal(req.Checklist)
+	claimCheckBytes, _ := json.Marshal(req.ClaimChecks)
+
+	wasPublished := article.Status == "published"
 	approved, err := s.queries.ApproveArticleHumanReview(r.Context(), sqlc.ApproveArticleHumanReviewParams{
 		ID:                 id,
 		HumanChecklistJson: checkBytes,
@@ -756,7 +869,33 @@ func (s *Service) HandleApproveArticle(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "failed to approve article")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"article": approved})
+
+	// Switch index_status -> 'index'. If the article was already auto-published as noindex (or reverted by an error report),
+	// keep status = 'published' so it switches live from noindex -> index immediately!
+	nextStatus := approved.Status
+	if wasPublished {
+		nextStatus = "published"
+	}
+	if s.pool != nil {
+		_, _ = s.pool.Exec(r.Context(), `
+			UPDATE articles
+			SET status = $2,
+			    index_status = 'index',
+			    human_claim_checks_json = $3,
+			    updated_at = NOW()
+			WHERE id = $1
+		`, id, nextStatus, claimCheckBytes)
+		approved.Status = nextStatus
+	}
+	if s.revalidator != nil {
+		s.revalidator.RevalidateArticlePath(r.Context(), article.ClusterID, article.Slug)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"article": enrichedArticleDetail{
+			Article:          approved,
+			articleExtraMeta: s.loadArticleExtraMeta(r.Context(), id),
+		},
+	})
 }
 
 func (s *Service) HandleListPrompts(w http.ResponseWriter, r *http.Request) {

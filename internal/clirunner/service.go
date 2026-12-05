@@ -65,14 +65,15 @@ type CLIRun struct {
 }
 
 type Service struct {
-	pool     *pgxpool.Pool
-	importer HandoffImporter
-	factory  HandoffJobFactory
-	mediaSvc *media.Service
-	authMgr  *AuthManager
-	cliHome  string
-	logger   *slog.Logger
-	timeout  time.Duration
+	pool          *pgxpool.Pool
+	importer      HandoffImporter
+	factory       HandoffJobFactory
+	mediaSvc      *media.Service
+	autoPublisher AutoPublisher
+	authMgr       *AuthManager
+	cliHome       string
+	logger        *slog.Logger
+	timeout       time.Duration
 
 	runSem chan struct{}
 
@@ -200,6 +201,10 @@ func (s *Service) acquireSlot(ctx context.Context, isHTTPAPI bool) (func(), erro
 
 func (s *Service) SetMediaService(m *media.Service) {
 	s.mediaSvc = m
+}
+
+func (s *Service) SetAutoPublisher(p AutoPublisher) {
+	s.autoPublisher = p
 }
 
 func NewService(pool *pgxpool.Pool, importer HandoffImporter, cliHome string, logger *slog.Logger) *Service {

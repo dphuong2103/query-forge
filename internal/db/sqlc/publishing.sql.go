@@ -107,7 +107,7 @@ SELECT
     a.id, a.site_id, a.cluster_id, a.topic_id, a.research_report_id, a.slug, a.title, a.meta_title, a.meta_description, a.direct_answer, a.scope_limitations, a.body_markdown, a.faq_json, a.references_json, a.affiliate_tools_json, a.internal_links_json, a.status, a.revision_count, a.human_checklist_json, a.reviewer_id, a.reviewer_minutes, a.reviewed_at, a.scheduled_for, a.published_at, a.created_at, a.updated_at, a.tags, a.author_name,
     c.slug AS cluster_slug,
     c.name AS cluster_name,
-    COALESCE(u.display_name, 'Lan Anh') AS reviewer_name
+    COALESCE(u.display_name, 'Ban biên tập Hỏi Đúng Chỗ') AS reviewer_name
 FROM articles a
 JOIN clusters c ON c.id = a.cluster_id
 LEFT JOIN admin_users u ON u.id = a.reviewer_id
@@ -501,7 +501,7 @@ SELECT
     a.updated_at,
     c.slug AS cluster_slug,
     c.name AS cluster_name,
-    COALESCE(u.display_name, 'Lan Anh') AS reviewer_name
+    COALESCE(u.display_name, 'Ban biên tập Hỏi Đúng Chỗ') AS reviewer_name
 FROM articles a
 JOIN clusters c ON c.id = a.cluster_id
 LEFT JOIN admin_users u ON u.id = a.reviewer_id
@@ -582,7 +582,7 @@ SELECT
     a.updated_at,
     c.slug AS cluster_slug,
     c.name AS cluster_name,
-    COALESCE(u.display_name, 'Lan Anh') AS reviewer_name
+    COALESCE(u.display_name, 'Ban biên tập Hỏi Đúng Chỗ') AS reviewer_name
 FROM articles a
 JOIN clusters c ON c.id = a.cluster_id
 LEFT JOIN admin_users u ON u.id = a.reviewer_id

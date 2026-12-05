@@ -56,6 +56,7 @@ interface HomepageArticle {
   direct_answer: string;
   author_name: string;
   reviewer_name: string;
+  references_count?: number;
   published_at: string | null;
   updated_at: string;
   cluster_slug: string;
@@ -123,7 +124,7 @@ export default async function HomePage() {
             Hỏi Đúng Chỗ — Hướng dẫn kỹ thuật và xử lý sự cố khi dùng công cụ số
           </h1>
           <p className="font-serif text-[22px] sm:text-[26px] leading-[1.4] font-medium tracking-[-0.01em] text-editorial-ink max-w-4xl">
-            Hướng dẫn xử lý lỗi khi dùng email tên miền, công cụ bán hàng quốc tế, tự động hoá và WordPress. Biên tập viên đối chiếu từng bài với tài liệu chính thức và kiểm chứng trước khi đăng.
+            Hướng dẫn xử lý lỗi khi dùng email tên miền, công cụ bán hàng quốc tế, tự động hoá và WordPress. Mỗi bài được AI biên soạn từ tài liệu chính thức của nhà cung cấp, đối chiếu trích dẫn tự động và biên tập viên đọc soát trước khi cho phép lập chỉ mục.
           </p>
         </section>
 
@@ -154,7 +155,13 @@ export default async function HomePage() {
               <div className="flex flex-wrap items-center gap-2 text-[14px] text-editorial-secondary tabular-nums pt-1">
                 <span>Cập nhật {formatDateVN(featured.updated_at)}</span>
                 <span aria-hidden="true">·</span>
-                <span>Đã kiểm chứng</span>
+                <span>
+                  Đối chiếu với tài liệu chính thức
+                  {typeof featured.references_count === "number" &&
+                  featured.references_count > 0
+                    ? ` · ${featured.references_count} nguồn`
+                    : ""}
+                </span>
               </div>
             </article>
           </section>
@@ -248,7 +255,7 @@ export default async function HomePage() {
 
                 {cat.articles.length === 0 ? (
                   <p className="text-[14px] text-editorial-secondary py-3 border-t border-editorial-hairline">
-                    Chúng tôi đang biên tập và kiểm chứng bài hướng dẫn cho chuyên mục này.
+                    Chúng tôi đang biên soạn và đối chiếu bài hướng dẫn cho chuyên mục này.
                   </p>
                 ) : (
                   <ul className="divide-y divide-editorial-hairline border-t border-editorial-hairline">
@@ -276,7 +283,7 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {/* (5) Short "Cách chúng tôi kiểm chứng" Block Linking to /gioi-thieu */}
+        {/* (5) Short "Cách chúng tôi biên soạn và đối chiếu" Block Linking to /gioi-thieu */}
         <section
           aria-labelledby="verification-heading"
           className="flex flex-col gap-6"
@@ -286,13 +293,13 @@ export default async function HomePage() {
               id="verification-heading"
               className="font-serif text-[24px] leading-[30px] font-medium text-editorial-ink"
             >
-              Cách chúng tôi kiểm chứng
+              Cách chúng tôi biên soạn và đối chiếu
             </h2>
             <Link
               href="/gioi-thieu"
               className="text-[14px] font-medium text-editorial-accent hover:underline"
             >
-              Xem quy trình kiểm chứng trên trang Giới thiệu →
+              Xem quy trình đầy đủ trên trang Giới thiệu →
             </Link>
           </div>
 
@@ -306,10 +313,10 @@ export default async function HomePage() {
               </span>
               <div className="flex flex-col gap-1">
                 <h3 className="font-serif text-[20px] leading-7 font-medium text-editorial-ink">
-                  Chọn vấn đề thực tế
+                  Biên soạn AI từ tài liệu gốc
                 </h3>
                 <p className="text-[14px] leading-6 text-editorial-secondary">
-                  Chúng tôi chọn những lỗi cụ thể khi người dùng sử dụng công cụ số.
+                  AI tổng hợp hướng dẫn từ tài liệu chính thức của nhà cung cấp và lập bảng ánh xạ từng thông số kèm trích dẫn nguyên văn.
                 </p>
               </div>
             </div>
@@ -323,10 +330,10 @@ export default async function HomePage() {
               </span>
               <div className="flex flex-col gap-1">
                 <h3 className="font-serif text-[20px] leading-7 font-medium text-editorial-ink">
-                  Đối chiếu tài liệu gốc
+                  Đối chiếu trích dẫn tự động
                 </h3>
                 <p className="text-[14px] leading-6 text-editorial-secondary">
-                  Mỗi thông số và bước cấu hình đều có nguồn chính thức kèm ngày truy cập.
+                  Hệ thống tự tải từng trang nguồn để so khớp nguyên văn trích dẫn, đồng thời dùng mô hình AI khác hãng rà khuyến nghị bị bỏ sót hoặc mâu thuẫn.
                 </p>
               </div>
             </div>
@@ -340,10 +347,10 @@ export default async function HomePage() {
               </span>
               <div className="flex flex-col gap-1">
                 <h3 className="font-serif text-[20px] leading-7 font-medium text-editorial-ink">
-                  Biên tập viên rà soát
+                  Đọc soát trước khi lập chỉ mục
                 </h3>
                 <p className="text-[14px] leading-6 text-editorial-secondary">
-                  Người duyệt rà soát từng bài trước khi đăng và kiểm tra xem bài đã nêu rõ phạm vi áp dụng chưa.
+                  Bài mới đăng ở chế độ noindex; biên tập viên đọc soát và đối chiếu các luận điểm quan trọng nhất trên trang nguồn trước khi mở lập chỉ mục.
                 </p>
               </div>
             </div>

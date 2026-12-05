@@ -86,7 +86,7 @@ SELECT
     a.updated_at,
     c.slug AS cluster_slug,
     c.name AS cluster_name,
-    COALESCE(u.display_name, 'Lan Anh') AS reviewer_name
+    COALESCE(u.display_name, 'Ban biên tập Hỏi Đúng Chỗ') AS reviewer_name
 FROM articles a
 JOIN clusters c ON c.id = a.cluster_id
 LEFT JOIN admin_users u ON u.id = a.reviewer_id
@@ -113,7 +113,7 @@ SELECT
     a.updated_at,
     c.slug AS cluster_slug,
     c.name AS cluster_name,
-    COALESCE(u.display_name, 'Lan Anh') AS reviewer_name
+    COALESCE(u.display_name, 'Ban biên tập Hỏi Đúng Chỗ') AS reviewer_name
 FROM articles a
 JOIN clusters c ON c.id = a.cluster_id
 LEFT JOIN admin_users u ON u.id = a.reviewer_id
@@ -136,7 +136,7 @@ SELECT
     a.*,
     c.slug AS cluster_slug,
     c.name AS cluster_name,
-    COALESCE(u.display_name, 'Lan Anh') AS reviewer_name
+    COALESCE(u.display_name, 'Ban biên tập Hỏi Đúng Chỗ') AS reviewer_name
 FROM articles a
 JOIN clusters c ON c.id = a.cluster_id
 LEFT JOIN admin_users u ON u.id = a.reviewer_id

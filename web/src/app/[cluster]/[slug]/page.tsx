@@ -37,6 +37,8 @@ interface ArticleDetailPayload {
     }>;
     author_name?: string;
     reviewer_name: string;
+    index_status?: "noindex" | "index" | string;
+    references_count?: number;
     tags?: string[];
     published_at: string | null;
     updated_at: string;
@@ -82,18 +84,19 @@ export async function generateMetadata({
   const ogImageUrl = `${siteUrl}${cover.ogPng}`;
   const titleText = data.article.meta_title || data.article.title;
   const descText = data.article.meta_description || data.article.direct_answer;
+  const isIndexable = data.article.index_status === "index";
 
   return {
     title: titleText,
     description: descText,
     alternates: { canonical },
     robots: {
-      index: true,
+      index: isIndexable,
       follow: true,
       googleBot: {
-        index: true,
+        index: isIndexable,
         follow: true,
-        "max-image-preview": "large",
+        ...(isIndexable ? { "max-image-preview": "large" as const } : {}),
       },
     },
     openGraph: {
@@ -148,8 +151,12 @@ export default async function ArticleDetailPage({
   // Use exact dateModified ISO matching the displayed dd/mm/yyyy date
   const modifiedIso = article.updated_at;
   const updatedStr = formatDateVN(modifiedIso);
-  const authorName = (article.author_name || "").trim() || "Minh Hoàng";
-  const reviewerName = (article.reviewer_name || "").trim() || "Lan Anh";
+  const refsCount =
+    typeof article.references_count === "number"
+      ? article.references_count
+      : Array.isArray(article.references_json)
+        ? article.references_json.length
+        : 0;
   const standfirst = (article.meta_description || "").trim();
   const hasFaq = Array.isArray(article.faq_json) && article.faq_json.length > 0;
   const hasAffiliate =
@@ -181,13 +188,8 @@ export default async function ArticleDetailPage({
       dateModified: modifiedIso,
       mainEntityOfPage: canonical,
       author: {
-        "@type": "Person",
-        name: authorName,
-        url: `${siteUrl}/gioi-thieu`,
-      },
-      editor: {
-        "@type": "Person",
-        name: reviewerName,
+        "@type": "Organization",
+        name: "Ban biên tập Hỏi Đúng Chỗ",
         url: `${siteUrl}/gioi-thieu`,
       },
       publisher: {
@@ -291,34 +293,23 @@ export default async function ArticleDetailPage({
                 </p>
               )}
 
-              {/* Exact Meta Line: "Đã kiểm chứng" appears ONCE per article as plain text */}
+              {/* Honest editorial byline & official-source attribution */}
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] leading-6 text-editorial-secondary tabular-nums pt-1">
                 <span>
                   Cập nhật{" "}
                   <time dateTime={modifiedIso}>{updatedStr}</time>
                 </span>
                 <span aria-hidden="true">·</span>
-                <span>
-                  Người viết:{" "}
-                  <Link
-                    href="/gioi-thieu"
-                    className="text-editorial-ink hover:text-editorial-accent underline decoration-editorial-hairline underline-offset-4"
-                  >
-                    {authorName}
-                  </Link>
-                </span>
+                <Link
+                  href="/gioi-thieu"
+                  className="text-editorial-ink hover:text-editorial-accent underline decoration-editorial-hairline underline-offset-4"
+                >
+                  Ban biên tập Hỏi Đúng Chỗ · Biên soạn với hỗ trợ AI
+                </Link>
                 <span aria-hidden="true">·</span>
-                <span>
-                  Người duyệt:{" "}
-                  <Link
-                    href="/gioi-thieu"
-                    className="text-editorial-ink hover:text-editorial-accent underline decoration-editorial-hairline underline-offset-4"
-                  >
-                    {reviewerName}
-                  </Link>
+                <span className="text-editorial-ink">
+                  Đối chiếu với tài liệu chính thức · {refsCount} nguồn
                 </span>
-                <span aria-hidden="true">·</span>
-                <span className="text-editorial-ink">Đã kiểm chứng</span>
                 <span aria-hidden="true">·</span>
                 <a
                   href="#sec-comments-error"
@@ -506,7 +497,7 @@ export default async function ArticleDetailPage({
                   ))}
                 </div>
                 <p className="text-[14px] leading-6 text-editorial-secondary">
-                  Chúng tôi có thể nhận một khoản hoa hồng nhỏ từ một số liên kết tiếp thị ở trên. Khoản này không làm tăng chi phí của bạn hay ảnh hưởng đến kết quả kiểm chứng kỹ thuật (
+                  Chúng tôi có thể nhận một khoản hoa hồng nhỏ từ một số liên kết tiếp thị ở trên. Khoản này không làm tăng chi phí của bạn hay ảnh hưởng đến quá trình đối chiếu tài liệu chính thức (
                   <Link
                     href="/cong-khai-tiep-thi"
                     className="text-editorial-ink underline decoration-editorial-hairline underline-offset-4 hover:text-editorial-accent"

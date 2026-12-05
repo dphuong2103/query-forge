@@ -143,7 +143,8 @@ func TestReaderCommentsModerationAndPipelineRouting(t *testing.T) {
 		t.Fatalf("expected linked topic source platform='comment', got %q (err=%v)", srcPlatform, err)
 	}
 
-	// 3. Submit "Báo nội dung sai hoặc đã cũ" -> 201 pending + enters error_reports fact-check queue
+	// 3. Submit "Báo nội dung sai hoặc đã cũ" -> 201 pending + enters error_reports fact-check queue + reverts article to noindex
+	_, _ = pool.Exec(ctx, `UPDATE articles SET index_status = 'index' WHERE id = $1`, articleID)
 	errPayload, _ := json.Marshal(map[string]any{
 		"comment_type": "error_report",
 		"author_name":  "Trần Thị Kiểm",
@@ -169,6 +170,11 @@ func TestReaderCommentsModerationAndPipelineRouting(t *testing.T) {
 		t.Fatalf("expected error_report comment to create error_reports fact-check entry")
 	}
 	createdReportIDs = append(createdReportIDs, uuid.UUID(dbErrComment.LinkedErrorReportID.Bytes))
+
+	var revertedIndexStatus string
+	if err := pool.QueryRow(ctx, `SELECT index_status FROM articles WHERE id = $1`, articleID).Scan(&revertedIndexStatus); err != nil || revertedIndexStatus != "noindex" {
+		t.Fatalf("expected error_report comment to revert index_status to 'noindex', got %q (err=%v)", revertedIndexStatus, err)
+	}
 
 	// 4. Before approval, neither comment appears on public GET
 	rec = httptest.NewRecorder()

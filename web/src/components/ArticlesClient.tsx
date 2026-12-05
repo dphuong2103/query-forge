@@ -8,12 +8,48 @@ import WorkflowGuideStrip from "@/components/WorkflowGuideStrip";
 import InlineCLIRunner, {
   type InlineCLIRunRow,
 } from "@/components/InlineCLIRunner";
-import { ARTICLE_VERIFICATION_CHECKLIST } from "@/lib/admin-guide-data";
 
 export interface InternalLinkSuggestion {
   title: string;
   href: string;
   anchor?: string;
+}
+
+export interface ClaimEntryRecord {
+  id: string;
+  claim: string;
+  source_url: string;
+  quote: string;
+  category?: string;
+  importance?: number;
+  verified: boolean;
+  match_method?: string;
+  fetch_status?: number;
+  error?: string;
+  resolution?: string;
+}
+
+export interface QAFlagRecord {
+  id: string;
+  type: string;
+  severity: string;
+  term?: string;
+  claim?: string;
+  source_url?: string;
+  quote?: string;
+  quote_verified?: boolean;
+  message: string;
+  suggested_fix?: string;
+  resolved: boolean;
+  resolution_note?: string;
+}
+
+export interface HumanClaimCheckRecord {
+  claim_id: string;
+  claim: string;
+  source_url: string;
+  quote: string;
+  checked: boolean;
 }
 
 export interface ArticleRow {
@@ -31,6 +67,16 @@ export interface ArticleRow {
   internal_links_json?: InternalLinkSuggestion[];
   tags?: string[];
   status: string;
+  index_status?: "noindex" | "index" | string;
+  draft_provider?: string;
+  draft_model?: string;
+  qa_provider?: string;
+  qa_model?: string;
+  claim_map_json?: ClaimEntryRecord[];
+  top_claims?: ClaimEntryRecord[];
+  qa_flags_json?: QAFlagRecord[];
+  unresolved_blocking_flags?: number;
+  human_claim_checks_json?: HumanClaimCheckRecord[];
   revision_count: number;
   human_checklist_json: {
     sources_verified: boolean;
@@ -98,9 +144,12 @@ export default function ArticlesClient({
   const [selectedId, setSelectedId] = useState<string | null>(
     initialArticle?.id || null
   );
-  const [editorTab, setEditorTab] = useState<"edit" | "preview">("edit");
+  const [editorTab, setEditorTab] = useState<"edit" | "preview">("preview");
   const [qaReviews, setQAReviews] = useState<QAReviewRecord[]>([]);
   const [versions, setVersions] = useState<ArticleVersionRecord[]>([]);
+  const [claimChecks, setClaimChecks] = useState<Record<string, boolean>>({});
+  const [fullQARun, setFullQARun] = useState<InlineCLIRunRow | null>(null);
+  const [startingFullQA, setStartingFullQA] = useState(false);
   const [title, setTitle] = useState(initialArticle?.title || "");
   const [slug, setSlug] = useState(initialArticle?.slug || "");
   const [tagsInput, setTagsInput] = useState(
@@ -150,14 +199,6 @@ export default function ArticlesClient({
       return next;
     });
   }, []);
-  const [checklist, setChecklist] = useState(
-    initialArticle?.human_checklist_json || {
-      sources_verified: false,
-      no_fake_testing: false,
-      natural_vietnamese: false,
-      scope_verified: false,
-    }
-  );
   const [reviewerMinutes, setReviewerMinutes] = useState(
     initialArticle?.reviewer_minutes || 15
   );
@@ -214,6 +255,95 @@ export default function ArticlesClient({
     }
     await loadDetail(articleId);
   }, []);
+
+  // Initialize 3-claim checkboxes from saved human_claim_checks_json whenever selected article changes
+  useEffect(() => {
+    if (!selected) {
+      setClaimChecks({});
+      return;
+    }
+    const next: Record<string, boolean> = {};
+    for (const hc of selected.human_claim_checks_json || []) {
+      if (hc.claim_id) next[hc.claim_id] = Boolean(hc.checked);
+    }
+    setClaimChecks(next);
+  }, [selected?.id, selected?.human_claim_checks_json]);
+
+  // Poll active Full Cross-Vendor QA run every 2s until done
+  useEffect(() => {
+    if (
+      !fullQARun ||
+      (fullQARun.status !== "queued" &&
+        fullQARun.status !== "running" &&
+        fullQARun.status !== "importing")
+    ) {
+      return;
+    }
+    const timer = setInterval(async () => {
+      const res = await fetch(`/api/admin/cli/runs/${fullQARun.id}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const d = (await res.json()) as { run?: InlineCLIRunRow };
+      if (!d.run) return;
+      setFullQARun(d.run);
+      if (d.run.status === "completed" && selectedId) {
+        setNotice(
+          "✓ Đã chạy xong QA nâng cao (chéo hãng + so khớp quote nguyên văn + kiểm tra khuyến nghị nguồn)."
+        );
+        await syncArticleIntoEditor(selectedId);
+      } else if (d.run.status === "failed") {
+        setError(d.run.error_message || "QA nâng cao gặp lỗi");
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [fullQARun, selectedId, syncArticleIntoEditor]);
+
+  async function handleRunFullQA() {
+    if (!selected) return;
+    setError(null);
+    setNotice(null);
+    setStartingFullQA(true);
+    try {
+      const res = await fetch(`/api/admin/articles/${selected.id}/run-full-qa`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const d = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        run?: InlineCLIRunRow;
+      };
+      if (!res.ok || !d.run) {
+        setError(d.error || "Không thể khởi chạy QA nâng cao");
+        return;
+      }
+      setFullQARun(d.run);
+    } finally {
+      setStartingFullQA(false);
+    }
+  }
+
+  async function handleToggleFlagResolved(flagId: string, resolved: boolean) {
+    if (!selected) return;
+    setError(null);
+    const res = await fetch(
+      `/api/admin/articles/${selected.id}/qa-flags/${encodeURIComponent(flagId)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          resolved,
+          resolution_note: resolved ? "Biên tập viên đã xử lý / gỡ bỏ" : "",
+        }),
+      }
+    );
+    if (!res.ok) {
+      setError("Không thể cập nhật cờ QA");
+      return;
+    }
+    await refreshList();
+  }
 
   // Poll active AI article revision run every 2s until done
   useEffect(() => {
@@ -282,16 +412,9 @@ export default function ArticlesClient({
     setDirectAnswer(a.direct_answer);
     setScopeLimitations(a.scope_limitations);
     setBodyMarkdown(a.body_markdown);
-    setChecklist(
-      a.human_checklist_json || {
-        sources_verified: false,
-        no_fake_testing: false,
-        natural_vietnamese: false,
-        scope_verified: false,
-      }
-    );
     setReviewerMinutes(a.reviewer_minutes || 15);
     setRevRun(null);
+    setFullQARun(null);
     setNotice(null);
     setError(null);
     await loadDetail(a.id);
@@ -350,11 +473,24 @@ export default function ArticlesClient({
     if (!selected) return;
     setError(null);
     setNotice(null);
+    const claimChecksPayload: HumanClaimCheckRecord[] = topThreeClaims.map((c) => ({
+      claim_id: c.id,
+      claim: c.claim,
+      source_url: c.source_url,
+      quote: c.quote,
+      checked: Boolean(claimChecks[c.id]),
+    }));
     const res = await fetch(`/api/admin/articles/${selected.id}/approve`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        checklist,
+        checklist: {
+          sources_verified: true,
+          no_fake_testing: true,
+          natural_vietnamese: true,
+          scope_verified: true,
+        },
+        claim_checks: claimChecksPayload,
         reviewer_minutes: Number(reviewerMinutes) || 0,
       }),
     });
@@ -365,7 +501,7 @@ export default function ArticlesClient({
     }
     await refreshList();
     setNotice(
-      "Bài viết đã được kiểm duyệt và chuyển sang trạng thái ready_to_publish."
+      "✓ Đã xác nhận đủ 3 luận điểm & chuyển bài sang trạng thái INDEX (cho phép Google lập chỉ mục)."
     );
   }
 
@@ -404,11 +540,29 @@ export default function ArticlesClient({
     await refreshReports();
   }
 
-  const allChecked =
-    checklist.sources_verified &&
-    checklist.no_fake_testing &&
-    checklist.natural_vietnamese &&
-    checklist.scope_verified;
+  const topThreeClaims: ClaimEntryRecord[] = (
+    selected?.top_claims && selected.top_claims.length > 0
+      ? selected.top_claims
+      : (selected?.claim_map_json || []).slice(0, 3)
+  ).slice(0, 3);
+  const unresolvedFlags: QAFlagRecord[] = (selected?.qa_flags_json || []).filter(
+    (f) => !f.resolved && (!f.severity || f.severity === "blocking")
+  );
+  const allTopClaimsChecked =
+    topThreeClaims.length > 0 &&
+    topThreeClaims.every((c) => Boolean(claimChecks[c.id]));
+  const canApproveForIndex =
+    unresolvedFlags.length === 0 && allTopClaimsChecked;
+
+  const plainWords = (directAnswer + " " + bodyMarkdown)
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[#>*`_\[\]()]/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const wordCount = plainWords.length;
+  const estReadMins = Math.max(1, Math.round(wordCount / 220));
+  const h2Count = (bodyMarkdown.match(/^##\s+/gm) || []).length;
 
   const openReportCount = reports.filter((r) => r.status === "open").length;
   const internalLinks = Array.isArray(selected?.internal_links_json)
@@ -417,12 +571,12 @@ export default function ArticlesClient({
 
   return (
     <>
-      <header className="bg-light-surface-card border-b border-light-admin-border px-gutter-lg h-16 flex items-center justify-between">
+      <header className="bg-light-surface-card border-b border-light-admin-border px-gutter-lg h-16 flex items-center justify-between gap-2">
         <h1 className="font-headline text-xl font-semibold">
-          Bài viết &amp; Kiểm duyệt biên tập
+          Bài viết &amp; Kiểm duyệt lập chỉ mục
         </h1>
         <span className="text-xs text-light-admin-on-surface-variant">
-          Bắt buộc xác nhận đủ 4 tiêu chí kiểm chứng thực tế trước khi mở khóa Xuất bản
+          Bài tự đăng ở chế độ noindex · Cần 0 cờ QA lỗi + xác nhận 3 luận điểm chính để chuyển sang INDEX
         </span>
       </header>
 
@@ -476,9 +630,24 @@ export default function ArticlesClient({
                     }`}
                   >
                     <span className="font-medium line-clamp-2">{a.title}</span>
-                    <div className="flex items-center justify-between text-[11px] text-light-admin-on-surface-variant">
-                      <span>{a.cluster_name}</span>
-                      <span className="font-code">{a.status}</span>
+                    <div className="flex items-center justify-between gap-1 text-[11px] text-light-admin-on-surface-variant">
+                      <span className="truncate">{a.cluster_name}</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-code text-[10px] font-semibold ${
+                            a.index_status === "index"
+                              ? "bg-success-container text-on-success-container"
+                              : "bg-amber-container text-on-amber-container"
+                          }`}
+                        >
+                          {a.index_status === "index" ? "INDEX" : "NOINDEX"}
+                        </span>
+                        {(a.unresolved_blocking_flags || 0) > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-danger-container text-on-danger-container font-code text-[10px] font-semibold">
+                            {a.unresolved_blocking_flags} cờ
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </li>
                 ))}
@@ -583,17 +752,6 @@ export default function ArticlesClient({
                   <div className="inline-flex rounded border border-light-admin-border bg-light-admin-surface p-0.5 text-xs">
                     <button
                       type="button"
-                      onClick={() => setEditorTab("edit")}
-                      className={`px-2.5 py-1 rounded font-medium ${
-                        editorTab === "edit"
-                          ? "bg-primary text-on-primary"
-                          : "text-light-admin-on-surface-variant"
-                      }`}
-                    >
-                      Chỉnh sửa
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => setEditorTab("preview")}
                       className={`px-2.5 py-1 rounded font-medium ${
                         editorTab === "preview"
@@ -601,7 +759,18 @@ export default function ArticlesClient({
                           : "text-light-admin-on-surface-variant"
                       }`}
                     >
-                      Xem trước
+                      Đọc duyệt (Readability)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditorTab("edit")}
+                      className={`px-2.5 py-1 rounded font-medium ${
+                        editorTab === "edit"
+                          ? "bg-primary text-on-primary"
+                          : "text-light-admin-on-surface-variant"
+                      }`}
+                    >
+                      Chỉnh sửa Markdown
                     </button>
                   </div>
 
@@ -784,7 +953,24 @@ export default function ArticlesClient({
                     </label>
                   </>
                 ) : (
-                  <div className="flex flex-col gap-4 max-h-[680px] overflow-y-auto pr-1">
+                  <div className="flex flex-col gap-4 max-h-[720px] overflow-y-auto pr-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-light-admin-surface border border-light-admin-border px-3 py-2 text-[11px] text-light-admin-on-surface-variant">
+                      <span>
+                        <strong>{wordCount}</strong> từ · ~{estReadMins} phút đọc ·{" "}
+                        <strong>{h2Count}</strong> mục H2 ·{" "}
+                        <strong>{(selected.references_json || []).length}</strong> nguồn chính thức
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-code font-semibold ${
+                          selected.index_status === "index"
+                            ? "bg-success-container text-on-success-container"
+                            : "bg-amber-container text-on-amber-container"
+                        }`}
+                      >
+                        robots: {selected.index_status === "index" ? "index, follow" : "noindex, follow"}
+                      </span>
+                    </div>
+
                     <div className="border-b border-light-border pb-3 flex flex-col gap-1.5">
                       <span className="w-fit px-2 py-0.5 rounded-full bg-primary-container text-on-primary-container text-[11px] font-medium">
                         {selected.cluster_name}
@@ -890,33 +1076,260 @@ export default function ArticlesClient({
                   </div>
                 )}
 
-                <div className="flex flex-col gap-2 text-xs">
-                  <div className="font-semibold">
-                    Checklist kiểm chứng biên tập (Bắt buộc)
-                  </div>
-                  {ARTICLE_VERIFICATION_CHECKLIST.map(({ key, label }) => (
-                    <label
-                      key={key}
-                      className="flex items-start gap-2 cursor-pointer"
+                {/* Cross-Vendor QA & Indexing Status Box */}
+                <div className="rounded-lg border border-light-admin-border bg-light-admin-surface p-3 flex flex-col gap-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">
+                      Trạng thái lập chỉ mục (Google)
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full font-code text-[11px] font-bold ${
+                        selected.index_status === "index"
+                          ? "bg-success-container text-on-success-container"
+                          : "bg-amber-container text-on-amber-container"
+                      }`}
                     >
-                      <input
-                        type="checkbox"
-                        checked={checklist[key]}
-                        onChange={(e) =>
-                          setChecklist((prev) => ({
-                            ...prev,
-                            [key]: e.target.checked,
-                          }))
-                        }
-                        className="mt-0.5 rounded border-light-admin-border text-primary"
-                      />
-                      <span>{label}</span>
-                    </label>
-                  ))}
+                      {selected.index_status === "index"
+                        ? "✓ INDEX"
+                        : "NOINDEX"}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-light-admin-on-surface-variant flex flex-col gap-0.5">
+                    <span>
+                      Bản nháp:{" "}
+                      <code className="font-code text-light-admin-on-surface">
+                        {selected.draft_provider || "—"}
+                        {selected.draft_model ? ` / ${selected.draft_model}` : ""}
+                      </code>
+                    </span>
+                    <span>
+                      QA chéo hãng:{" "}
+                      <code className="font-code text-light-admin-on-surface">
+                        {selected.qa_provider || "Chưa chạy"}
+                        {selected.qa_model ? ` / ${selected.qa_model}` : ""}
+                      </code>
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={
+                      startingFullQA ||
+                      fullQARun?.status === "queued" ||
+                      fullQARun?.status === "running"
+                    }
+                    onClick={handleRunFullQA}
+                    className="w-full py-2 rounded bg-primary text-on-primary text-xs font-semibold disabled:opacity-40"
+                  >
+                    {startingFullQA ||
+                    fullQARun?.status === "queued" ||
+                    fullQARun?.status === "running"
+                      ? "Đang chạy QA chéo hãng + đối chiếu quote..."
+                      : "⚡ Chạy QA nâng cao (Chéo hãng + Quote + Khuyến nghị)"}
+                  </button>
+                  {fullQARun && (
+                    <pre className="max-h-32 overflow-auto rounded bg-[#141414] text-[#F3F1EC] p-2 font-code text-[10px] whitespace-pre-wrap">
+                      {fullQARun.log_output || "Đang khởi chạy QA..."}
+                    </pre>
+                  )}
+                </div>
 
-                  <label className="flex items-center justify-between gap-2 mt-2">
+                {/* Unresolved Blocking Flags (Unverified Claims + SHOULD NOT / Deprecated Omissions) */}
+                {unresolvedFlags.length > 0 && (
+                  <div className="rounded-lg border-2 border-danger bg-danger-container/30 p-3 flex flex-col gap-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-on-danger-container">
+                        ✖ {unresolvedFlags.length} cờ kiểm chứng chặn xuất bản / index
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const summary = unresolvedFlags
+                            .map((f, idx) => {
+                              const parts = [
+                                `${idx + 1}. [${f.type}${f.term ? ` · ${f.term}` : ""}] ${f.message}`,
+                              ];
+                              if (f.quote) parts.push(`   Trích dẫn nguồn: "${f.quote}" (${f.source_url || ""})`);
+                              if (f.suggested_fix) parts.push(`   Cách sửa: ${f.suggested_fix}`);
+                              return parts.join("\n");
+                            })
+                            .join("\n");
+                          setRevInstruction(
+                            `Sửa bài viết để xử lý dứt điểm toàn bộ ${unresolvedFlags.length} cờ kiểm chứng sau (gỡ hoặc sửa các luận điểm không khớp trích dẫn và bổ sung đầy đủ khuyến cáo từ tài liệu gốc):\n${summary}`
+                          );
+                          setNotice(
+                            "Đã điền sẵn toàn bộ cờ QA vào ô «Yêu cầu AI sửa bài» bên trái — bấm «Gửi AI sửa bài» để AI tự sửa."
+                          );
+                        }}
+                        className="px-2 py-0.5 rounded bg-danger text-white text-[11px] font-semibold hover:opacity-90"
+                      >
+                        ✨ Đưa cho AI sửa
+                      </button>
+                    </div>
+                    <ul className="flex flex-col gap-2">
+                      {unresolvedFlags.map((flag) => (
+                        <li
+                          key={flag.id}
+                          className="rounded border border-danger/40 bg-light-surface-card p-2 flex flex-col gap-1 text-[11px]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-danger">
+                              {flag.type === "recommendation_omission"
+                                ? "Bỏ sót khuyến nghị nguồn"
+                                : flag.type === "recommendation_contradiction"
+                                  ? "Mâu thuẫn khuyến nghị nguồn"
+                                  : "Trích dẫn không khớp nguồn"}
+                              {flag.term ? ` · ${flag.term}` : ""}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleToggleFlagResolved(flag.id, true)
+                              }
+                              className="text-[10px] text-light-admin-on-surface-variant hover:text-primary underline shrink-0"
+                            >
+                              Đánh dấu đã xử lý
+                            </button>
+                          </div>
+                          <p className="text-light-admin-on-surface">
+                            {flag.message}
+                          </p>
+                          {flag.quote && (
+                            <blockquote className="border-l-2 border-danger pl-2 italic text-light-admin-on-surface-variant">
+                              &ldquo;{flag.quote}&rdquo;
+                            </blockquote>
+                          )}
+                          {flag.source_url && (
+                            <a
+                              href={flag.source_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="font-code text-[10px] text-primary hover:underline break-all"
+                            >
+                              {flag.source_url} ↗
+                            </a>
+                          )}
+                          {flag.suggested_fix && (
+                            <p className="text-[10px] text-light-admin-on-surface-variant">
+                              <strong>Gợi ý:</strong> {flag.suggested_fix}
+                            </p>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* 3 Most Important Claims Human Spot-Check Gate */}
+                <div className="flex flex-col gap-2.5 text-xs border-b border-light-admin-border pb-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">
+                      3 luận điểm quan trọng nhất (Bắt buộc đối chiếu nguồn)
+                    </span>
+                    <span className="font-code text-[11px] text-light-admin-on-surface-variant">
+                      {topThreeClaims.filter((c) => claimChecks[c.id]).length}/
+                      {topThreeClaims.length || 3}
+                    </span>
+                  </div>
+
+                  {topThreeClaims.length === 0 ? (
+                    <div className="rounded border border-amber-500/40 bg-amber-container/30 p-2.5 text-[11px] text-on-amber-container">
+                      Bài viết chưa có bảng đối chiếu luận điểm (Claim Map). Hãy bấm{" "}
+                      <strong>⚡ Chạy QA nâng cao</strong> ở trên để trích xuất &amp; so khớp trích dẫn trước khi duyệt.
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      {topThreeClaims.map((cl, idx) => (
+                        <div
+                          key={cl.id}
+                          className={`rounded-lg border p-2.5 flex flex-col gap-1.5 ${
+                            claimChecks[cl.id]
+                              ? "border-success/60 bg-success-container/20"
+                              : "border-light-admin-border bg-light-admin-surface/60"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="font-semibold text-light-admin-on-surface leading-snug">
+                              {idx + 1}. {cl.claim}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded font-code text-[10px] shrink-0 ${
+                                cl.verified
+                                  ? "bg-success-container text-on-success-container"
+                                  : "bg-danger-container text-on-danger-container"
+                              }`}
+                            >
+                              {cl.verified ? "✓ Khớp tự động" : "✖ Chưa khớp"}
+                            </span>
+                          </div>
+                          {cl.quote && (
+                            <blockquote className="border-l-2 border-primary pl-2 text-[11px] text-light-admin-on-surface-variant italic">
+                              &ldquo;{cl.quote}&rdquo;
+                            </blockquote>
+                          )}
+                          <a
+                            href={cl.source_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-code text-[10px] text-primary hover:underline break-all"
+                          >
+                            Mở trang nguồn đối chiếu ↗ ({cl.source_url})
+                          </a>
+                          <label className="flex items-center gap-2 pt-1 cursor-pointer font-medium text-light-admin-on-surface">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(claimChecks[cl.id])}
+                              onChange={(e) =>
+                                setClaimChecks((prev) => ({
+                                  ...prev,
+                                  [cl.id]: e.target.checked,
+                                }))
+                              }
+                              className="rounded border-light-admin-border text-primary"
+                            />
+                            <span>
+                              Đã thấy trích dẫn này trên trang nguồn (quote found in source)
+                            </span>
+                          </label>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {(selected.claim_map_json || []).length > 3 && (
+                    <details className="text-[11px]">
+                      <summary className="cursor-pointer text-primary hover:underline">
+                        Xem toàn bộ Claim Map ({(selected.claim_map_json || []).length} luận điểm)
+                      </summary>
+                      <ul className="mt-2 flex flex-col gap-1.5">
+                        {(selected.claim_map_json || []).map((c) => (
+                          <li
+                            key={c.id}
+                            className="rounded border border-light-admin-border p-2 flex flex-col gap-0.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-medium">{c.claim}</span>
+                              <span
+                                className={`font-code text-[10px] ${
+                                  c.verified ? "text-success" : "text-danger"
+                                }`}
+                              >
+                                {c.verified ? c.match_method || "verified" : c.match_method || "unverified"}
+                              </span>
+                            </div>
+                            {c.quote && (
+                              <span className="italic text-light-admin-on-surface-variant">
+                                &ldquo;{c.quote}&rdquo;
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+
+                  <label className="flex items-center justify-between gap-2 mt-1">
                     <span className="text-light-admin-on-surface-variant">
-                      Thời gian review (phút):
+                      Thời gian đọc soát (phút):
                     </span>
                     <input
                       type="number"
@@ -932,11 +1345,17 @@ export default function ArticlesClient({
 
                   <button
                     type="button"
-                    disabled={!allChecked}
+                    disabled={!canApproveForIndex}
                     onClick={approveArticle}
-                    className="w-full mt-2 py-2 rounded bg-primary text-on-primary font-semibold disabled:opacity-40"
+                    className="w-full mt-1 py-2.5 rounded bg-primary text-on-primary font-semibold disabled:opacity-40"
                   >
-                    Xác nhận duyệt (Sẵn sàng xuất bản)
+                    {unresolvedFlags.length > 0
+                      ? `Chặn duyệt: còn ${unresolvedFlags.length} cờ QA chưa xử lý`
+                      : !allTopClaimsChecked
+                        ? `Tick đủ ${topThreeClaims.length || 3} ô «quote found in source» để duyệt`
+                        : selected.status === "published"
+                          ? "✓ Duyệt & Chuyển sang Google INDEX ngay"
+                          : "✓ Xác nhận duyệt (Mở khóa Xuất bản INDEX)"}
                   </button>
 
                   {(selected.status === "ready_to_publish" ||

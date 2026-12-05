@@ -15,13 +15,19 @@ import (
 	"time"
 )
 
-const MaxFetchBytes = 512 * 1024
+const (
+	MaxFetchBytes     = 512 * 1024
+	MaxFullFetchBytes = 2 * 1024 * 1024
+)
 
 var (
-	scriptRe = regexp.MustCompile(`(?is)<(script|style|noscript)[^>]*>.*?</(script|style|noscript)>`)
-	tagRe    = regexp.MustCompile(`<[^>]+>`)
-	wsRe     = regexp.MustCompile(`\s+`)
-	cgnatNet = netip.MustParsePrefix("100.64.0.0/10")
+	scriptRe    = regexp.MustCompile(`(?is)<(script|style|noscript)[^>]*>.*?</(script|style|noscript)>`)
+	blockTagRe  = regexp.MustCompile(`(?i)</?(p|div|li|tr|h[1-6]|section|article|pre|br|blockquote|dt|dd)[^>]*>`)
+	tagRe       = regexp.MustCompile(`<[^>]+>`)
+	wsRe        = regexp.MustCompile(`\s+`)
+	horizWSRe   = regexp.MustCompile(`[ \t\f\v]+`)
+	multiNLRe   = regexp.MustCompile(`\n{3,}`)
+	cgnatNet    = netip.MustParsePrefix("100.64.0.0/10")
 )
 
 type FetchedSource struct {
@@ -81,6 +87,17 @@ func validateIP(ip netip.Addr, allowLoopback bool) error {
 }
 
 func (f *SafeFetcher) Fetch(ctx context.Context, rawURL string) (FetchedSource, error) {
+	return f.fetchInternal(ctx, rawURL, MaxFetchBytes, 4000, false)
+}
+
+// FetchFull retrieves a larger document body without the 4000-rune summary cap,
+// preserving paragraph/line breaks so verbatim claim quote verification and
+// normative recommendation extraction work on full RFCs and long official docs.
+func (f *SafeFetcher) FetchFull(ctx context.Context, rawURL string) (FetchedSource, error) {
+	return f.fetchInternal(ctx, rawURL, MaxFullFetchBytes, 400000, true)
+}
+
+func (f *SafeFetcher) fetchInternal(ctx context.Context, rawURL string, maxBytes int64, maxRunes int, preserveLines bool) (FetchedSource, error) {
 	parsed, err := ValidateExternalURL(rawURL, f.AllowLoopback)
 	if err != nil {
 		return FetchedSource{}, err
@@ -129,8 +146,8 @@ func (f *SafeFetcher) Fetch(ctx context.Context, rawURL string) (FetchedSource, 
 	if err != nil {
 		return FetchedSource{}, err
 	}
-	req.Header.Set("User-Agent", "QueryForge-ResearchBot/1.0 (+official-docs-verification)")
-	req.Header.Set("Accept", "text/html,text/plain;q=0.9")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; QueryForge-ResearchBot/1.0; +https://hoidungcho.com/chinh-sach-bien-tap)")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5")
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -138,13 +155,18 @@ func (f *SafeFetcher) Fetch(ctx context.Context, rawURL string) (FetchedSource, 
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxFetchBytes))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
 	if err != nil {
 		return FetchedSource{}, err
 	}
-	text := ExtractPlainText(string(body))
-	if len([]rune(text)) > 4000 {
-		text = string([]rune(text)[:4000])
+	var text string
+	if preserveLines {
+		text = ExtractPlainTextPreserveLines(string(body))
+	} else {
+		text = ExtractPlainText(string(body))
+	}
+	if maxRunes > 0 && len([]rune(text)) > maxRunes {
+		text = string([]rune(text)[:maxRunes])
 	}
 
 	return FetchedSource{
@@ -154,6 +176,24 @@ func (f *SafeFetcher) Fetch(ctx context.Context, rawURL string) (FetchedSource, 
 		ExtractedText: text,
 		AccessedAt:    time.Now().UTC(),
 	}, nil
+}
+
+func ExtractPlainTextPreserveLines(rawHTML string) string {
+	cleaned := scriptRe.ReplaceAllString(rawHTML, "\n")
+	cleaned = blockTagRe.ReplaceAllString(cleaned, "\n")
+	cleaned = tagRe.ReplaceAllString(cleaned, " ")
+	cleaned = stdhtml.UnescapeString(cleaned)
+	cleaned = strings.ReplaceAll(cleaned, "\r\n", "\n")
+	cleaned = strings.ReplaceAll(cleaned, "\r", "\n")
+	cleaned = strings.ReplaceAll(cleaned, "\u00a0", " ")
+	lines := strings.Split(cleaned, "\n")
+	out := make([]string, 0, len(lines))
+	for _, ln := range lines {
+		ln = strings.TrimSpace(horizWSRe.ReplaceAllString(ln, " "))
+		out = append(out, ln)
+	}
+	joined := strings.Join(out, "\n")
+	return strings.TrimSpace(multiNLRe.ReplaceAllString(joined, "\n\n"))
 }
 
 func ExtractPlainText(rawHTML string) string {

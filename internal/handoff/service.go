@@ -786,6 +786,22 @@ func (s *Service) ImportResult(ctx context.Context, jobID uuid.UUID, pastedOutpu
 		if err != nil {
 			return ImportResult{}, err
 		}
+		// Persist the draft's Claim Map (claim, source_url, verbatim quote) so automated quote
+		// verification & the 3-claim human review screen always have structured claims.
+		if s.pool != nil {
+			claimEntries := make([]pipeline.ClaimEntry, 0, len(parsed.ClaimsToSources))
+			for idx, c := range parsed.ClaimsToSources {
+				claimEntries = append(claimEntries, pipeline.ClaimEntry{
+					ID:        fmt.Sprintf("claim-%d", idx+1),
+					Claim:     strings.TrimSpace(c.Claim),
+					SourceURL: strings.TrimSpace(c.SourceURL),
+					Quote:     strings.TrimSpace(c.Quote),
+				})
+			}
+			if claimBytes, mErr := json.Marshal(claimEntries); mErr == nil {
+				_, _ = s.pool.Exec(ctx, `UPDATE articles SET claim_map_json = $2, updated_at = NOW() WHERE id = $1`, art.ID, claimBytes)
+			}
+		}
 		checksBytes, _ := json.Marshal(qa.Checks)
 		findingsBytes, _ := json.Marshal(qa.Findings)
 		_, _ = s.queries.InsertQAReview(ctx, sqlc.InsertQAReviewParams{

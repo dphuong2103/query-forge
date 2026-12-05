@@ -45,6 +45,10 @@ func detectSkillStage(prompt string) string {
 	switch {
 	case strings.Contains(lower, "phân loại câu hỏi kỹ thuật"):
 		return "classify"
+	case strings.Contains(lower, "(`claim_extract`)") || strings.Contains(lower, "claim map extraction"):
+		return "claim_extract"
+	case strings.Contains(lower, "(`qa_recommendation`)") || strings.Contains(lower, "recommendation & deprecation audit"):
+		return "qa_recommendation"
 	case strings.Contains(lower, "(`research`)") || strings.Contains(lower, "nghiên cứu tài liệu chính thức"):
 		return "research"
 	case strings.Contains(lower, "(`draft`)") || strings.Contains(lower, "viết bản nháp bài viết"):
@@ -73,6 +77,12 @@ func readSkillFile(relPath string) string {
 func buildHTTPAPISystemPrompt(stage string) (string, []string) {
 	if stage == "classify" {
 		return "Bạn là bộ phân loại chuyên mục kỹ thuật. Chỉ trả về duy nhất JSON hợp lệ dạng {\"cluster_slug\":\"...\"}, không giải thích thêm.", nil
+	}
+	if stage == "claim_extract" {
+		return "You are a strict technical fact-verification extractor. Output ONLY valid JSON matching the requested schema. Copy supporting quotes VERBATIM word-for-word from the provided source text without paraphrasing; leave quote empty if not literally supported.", nil
+	}
+	if stage == "qa_recommendation" {
+		return "You are an independent cross-vendor technical auditor specializing in RFC 2119 (MUST/SHOULD/SHOULD NOT/MUST NOT), deprecation notices, and official vendor security/usage recommendations. Output ONLY valid JSON matching the requested schema.", nil
 	}
 
 	var b strings.Builder

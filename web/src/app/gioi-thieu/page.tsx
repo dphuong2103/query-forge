@@ -10,9 +10,9 @@ const siteUrl = getSiteUrl();
 const canonical = `${siteUrl}/gioi-thieu`;
 
 export const metadata: Metadata = {
-  title: "Giới thiệu & Quy trình kiểm chứng",
+  title: "Giới thiệu & Quy trình biên soạn",
   description:
-    "Giới thiệu Hỏi Đúng Chỗ (hoidungcho.com), đội ngũ biên tập và quy trình đối chiếu nguồn chính thức trước khi xuất bản.",
+    "Giới thiệu Hỏi Đúng Chỗ (hoidungcho.com) và quy trình biên soạn với hỗ trợ AI, đối chiếu trích dẫn tự động từ tài liệu chính thức, và đọc soát trước khi lập chỉ mục.",
   alternates: { canonical },
   openGraph: {
     type: "website",
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     siteName: SITE_NAME,
     title: `Giới thiệu — ${SITE_NAME}`,
     description:
-      "Đội ngũ biên tập và quy trình đối chiếu nguồn chính thức tại Hỏi Đúng Chỗ.",
+      "Quy trình biên soạn với hỗ trợ AI, đối chiếu trích dẫn tự động và đọc soát biên tập tại Hỏi Đúng Chỗ.",
     url: canonical,
     images: [`${siteUrl}/covers/default-og.png`],
   },
@@ -28,7 +28,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: `Giới thiệu — ${SITE_NAME}`,
     description:
-      "Đội ngũ biên tập và quy trình đối chiếu nguồn chính thức tại Hỏi Đúng Chỗ.",
+      "Quy trình biên soạn với hỗ trợ AI, đối chiếu trích dẫn tự động và đọc soát biên tập tại Hỏi Đúng Chỗ.",
     images: [`${siteUrl}/covers/default-og.png`],
   },
 };
@@ -47,37 +47,53 @@ export default async function AboutPage() {
 
         <div className="flex flex-col gap-5 text-[18px] leading-[1.7] text-editorial-ink">
           <p>
-            <strong>Hỏi Đúng Chỗ</strong> (hoidungcho.com) là chuyên trang hướng dẫn kỹ thuật về công cụ số. Chúng tôi hướng dẫn cách thiết lập và xử lý các lỗi người dùng Việt Nam thường gặp khi dùng email tên miền riêng, bán hàng quốc tế, tự động hoá và WordPress.
+            <strong>Hỏi Đúng Chỗ</strong> (hoidungcho.com) là chuyên trang hướng dẫn kỹ thuật tiếng Việt do <strong>Ban biên tập Hỏi Đúng Chỗ</strong> vận hành với sự hỗ trợ của AI. Chúng tôi tập trung giải quyết các lỗi thiết lập và vận hành phổ biến khi dùng email tên miền riêng, bán hàng quốc tế, tự động hoá và WordPress.
           </p>
           <p>
-            Chúng tôi viết hướng dẫn dựa trên tài liệu gốc của nhà cung cấp (Google Workspace, Cloudflare, Payoneer, Etsy, WordPress, MariaDB…). Biên tập viên đối chiếu và kiểm chứng từng bài trước khi đăng.
+            Chúng tôi minh bạch về cách tạo nội dung: các bài viết không phải trải nghiệm thử nghiệm phần cứng cá nhân hay bút danh nhân vật hư cấu, mà được biên soạn từ tài liệu chính thức của nhà cung cấp (Google Workspace, Cloudflare, IETF RFC, WordPress, Etsy, Payoneer…) và đi qua quy trình kiểm tra nhiều lớp trước khi cho phép công cụ tìm kiếm lập chỉ mục.
           </p>
         </div>
 
         <section className="pt-8 border-t border-editorial-hairline flex flex-col gap-4">
           <h2 className="font-serif text-[26px] leading-[32px] font-medium text-editorial-ink">
-            Người viết và người duyệt
+            Quy trình biên soạn &amp; đối chiếu nguồn
           </h2>
-          <div className="divide-y divide-editorial-hairline border-y border-editorial-hairline">
-            <div className="py-4 flex flex-col gap-1">
+          <ol className="divide-y divide-editorial-hairline border-y border-editorial-hairline">
+            <li className="py-4 flex flex-col gap-1">
               <h3 className="font-serif text-[20px] font-medium text-editorial-ink">
-                Minh Hoàng — Biên tập kỹ thuật
+                1. Biên soạn bản nháp AI từ tài liệu chính thức
               </h3>
               <p className="text-[15px] leading-6 text-editorial-secondary">
-                Phụ trách kiểm tra cấu hình DNS, xác thực email, Google Apps Script và quản trị máy chủ WordPress/Linux.
+                AI tổng hợp hướng dẫn tiếng Việt trực tiếp từ trang tài liệu gốc của nhà cung cấp và lập bảng ánh xạ cho mọi thông số, giới hạn, câu lệnh và đường dẫn menu kèm trích dẫn nguyên văn.
               </p>
-            </div>
-            <div className="py-4 flex flex-col gap-1">
+            </li>
+            <li className="py-4 flex flex-col gap-1">
               <h3 className="font-serif text-[20px] font-medium text-editorial-ink">
-                Lan Anh — Kiểm chứng nội dung và vận hành
+                2. Kiểm tra trích dẫn tự động &amp; rà soát AI chéo hãng
               </h3>
               <p className="text-[15px] leading-6 text-editorial-secondary">
-                Phụ trách kiểm tra liên kết đến tài liệu chính thức, rà soát phạm vi áp dụng và tiếp nhận phản hồi từ mục Thảo luận.
+                Hệ thống tự động tải từng trang nguồn gốc để so khớp nguyên văn trích dẫn (exact/normalized match). Đồng thời, một mô hình AI từ nhà cung cấp khác rà soát riêng xem tài liệu gốc có khuyến nghị <code>SHOULD NOT</code>, <code>deprecated</code> hay cảnh báo nào bị bản nháp bỏ sót hoặc mâu thuẫn hay không. Bài còn cờ lỗi chưa xử lý sẽ không được xuất bản.
               </p>
-            </div>
-          </div>
+            </li>
+            <li className="py-4 flex flex-col gap-1">
+              <h3 className="font-serif text-[20px] font-medium text-editorial-ink">
+                3. Xuất bản tạm thời (noindex) &amp; đọc soát bởi con người trước khi lập chỉ mục
+              </h3>
+              <p className="text-[15px] leading-6 text-editorial-secondary">
+                Bài viết đạt kiểm tra tự động sẽ hiển thị ở chế độ <code>noindex</code>. Biên tập viên đọc soát lại độ rõ ràng và tự kiểm tra trực tiếp 3 luận điểm quan trọng nhất trên trang nguồn gốc trước khi chuyển bài sang trạng thái cho phép lập chỉ mục (<code>index</code>).
+              </p>
+            </li>
+            <li className="py-4 flex flex-col gap-1">
+              <h3 className="font-serif text-[20px] font-medium text-editorial-ink">
+                4. Rà soát lại ngay khi độc giả báo lỗi
+              </h3>
+              <p className="text-[15px] leading-6 text-editorial-secondary">
+                Khi có độc giả gửi phản hồi <em>Báo nội dung sai hoặc đã cũ</em> ở mục Thảo luận, bài viết lập tức quay về trạng thái <code>noindex</code> cho đến khi Ban biên tập kiểm tra, cập nhật và phê duyệt lại.
+              </p>
+            </li>
+          </ol>
           <p className="text-[15px] leading-6 text-editorial-secondary">
-            Xem chi tiết quy trình rà soát và duyệt bình luận tại{" "}
+            Xem đầy đủ chuẩn mực biên tập, giới hạn phạm vi và quy tắc duyệt bình luận tại{" "}
             <Link
               href="/chinh-sach-bien-tap"
               className="text-editorial-accent hover:underline"

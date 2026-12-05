@@ -196,6 +196,8 @@ func NewRouter(deps Dependencies) http.Handler {
 					protected.Post("/e2e-runs/{id}/cancel", deps.CLIRunnerService.HandleCancelE2ERun)
 					protected.Post("/e2e-runs/{id}/resume", deps.CLIRunnerService.HandleResumeE2ERun)
 					protected.Post("/articles/{id}/revise-ai", deps.CLIRunnerService.HandleStartArticleRevision)
+					protected.Post("/articles/{id}/run-full-qa", deps.CLIRunnerService.HandleRunArticleFullQA)
+					protected.Patch("/articles/{id}/qa-flags/{flagId}", deps.CLIRunnerService.HandleResolveArticleQAFlag)
 					protected.Post("/articles/{id}/generate-diagram", deps.CLIRunnerService.HandleGenerateArticleDiagram)
 					protected.Get("/articles/{id}/cli-runs", deps.CLIRunnerService.HandleListArticleRuns)
 				}
