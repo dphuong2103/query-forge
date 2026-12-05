@@ -217,12 +217,24 @@ export default function SafeMarkdown({ markdown }: { markdown: string }) {
       continue;
     }
 
-    // Unordered lists
+    // Unordered lists (including loose lists with blank lines between items)
     if (line.match(/^[-*]\s+/)) {
       const items: string[] = [];
-      while (i < lines.length && lines[i].match(/^[-*]\s+/)) {
-        items.push(lines[i].replace(/^[-*]\s+/, "").trim());
-        i++;
+      while (i < lines.length) {
+        if (lines[i].match(/^[-*]\s+/)) {
+          items.push(lines[i].replace(/^[-*]\s+/, "").trim());
+          i++;
+          continue;
+        }
+        if (
+          lines[i].trim() === "" &&
+          i + 1 < lines.length &&
+          lines[i + 1].match(/^[-*]\s+/)
+        ) {
+          i++;
+          continue;
+        }
+        break;
       }
       blocks.push(
         <ul
@@ -237,20 +249,40 @@ export default function SafeMarkdown({ markdown }: { markdown: string }) {
       continue;
     }
 
-    // Ordered lists
+    // Ordered lists (preserving exact numbering across blank lines & intervening code blocks)
     if (line.match(/^\d+\.\s+/)) {
-      const items: string[] = [];
-      while (i < lines.length && lines[i].match(/^\d+\.\s+/)) {
-        items.push(lines[i].replace(/^\d+\.\s+/, "").trim());
-        i++;
+      const items: Array<{ num: number; text: string }> = [];
+      while (i < lines.length) {
+        const m = lines[i].match(/^(\d+)\.\s+(.*)$/);
+        if (m) {
+          items.push({
+            num: Number.parseInt(m[1], 10),
+            text: m[2].trim(),
+          });
+          i++;
+          continue;
+        }
+        if (
+          lines[i].trim() === "" &&
+          i + 1 < lines.length &&
+          lines[i + 1].match(/^\d+\.\s+/)
+        ) {
+          i++;
+          continue;
+        }
+        break;
       }
+      const startNum = items[0]?.num || 1;
       blocks.push(
         <ol
           key={`ol-${i}`}
+          start={startNum}
           className="list-decimal pl-6 flex flex-col gap-2 text-[18px] leading-[1.7] text-editorial-ink"
         >
           {items.map((item, idx) => (
-            <li key={idx}>{renderInline(item)}</li>
+            <li key={idx} value={item.num}>
+              {renderInline(item.text)}
+            </li>
           ))}
         </ol>
       );
