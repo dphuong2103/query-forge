@@ -275,10 +275,14 @@ func (s *Service) CreateJob(ctx context.Context, in CreateJobInput) (sqlc.LlmHan
 				Excerpt:    truncateRunes(f.ExtractedText, 260),
 			})
 		}
+		var userExample string
+		if s.pool != nil {
+			_ = s.pool.QueryRow(ctx, `SELECT user_example FROM topics WHERE id = $1`, t.ID).Scan(&userExample)
+		}
 		contextMap["sources"] = persistedSources
 		contextMap["topic_title"] = t.CanonicalQueryVi
 		contextMap["live_fetched_count"] = liveFetched
-		pack = BuildResearchPack(jobID, t.ID, t.CanonicalQueryVi, cluster.Slug, sysPrompt, fetched)
+		pack = BuildResearchPack(jobID, t.ID, t.CanonicalQueryVi, cluster.Slug, sysPrompt, userExample, fetched)
 
 	case StepDraft:
 		t, err := s.queries.GetTopicByID(ctx, in.EntityIDs[0])
@@ -320,11 +324,16 @@ func (s *Service) CreateJob(ctx context.Context, in CreateJobInput) (sqlc.LlmHan
 				"href":  "/" + pr.ClusterSlug + "/" + pr.Slug,
 			})
 		}
+		var userExample string
+		if s.pool != nil {
+			_ = s.pool.QueryRow(ctx, `SELECT user_example FROM topics WHERE id = $1`, t.ID).Scan(&userExample)
+		}
 		contextMap["topic_title"] = t.CanonicalQueryVi
 		contextMap["research_report_id"] = report.ID.String()
 		pack = BuildDraftPack(jobID, sysPrompt, DraftContext{
 			TopicID:          t.ID,
 			CanonicalQueryVI: t.CanonicalQueryVi,
+			UserExample:      userExample,
 			ClusterSlug:      cluster.Slug,
 			ClusterName:      cluster.Name,
 			Summary:          report.Summary,

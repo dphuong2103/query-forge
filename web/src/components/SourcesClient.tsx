@@ -24,8 +24,9 @@ export default function SourcesClient({
 }) {
   const [sources, setSources] = useState<SourceRecord[]>(initialSources);
   const [question, setQuestion] = useState("");
+  const [userExample, setUserExample] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
-  const [clusterId, setClusterId] = useState(clusters[0]?.id || "");
+  const [clusterId, setClusterId] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -41,6 +42,7 @@ export default function SourcesClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           question,
+          user_example: userExample,
           source_url: sourceUrl,
           cluster_id: clusterId,
           analyze_now: true,
@@ -49,15 +51,27 @@ export default function SourcesClient({
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
         topic?: { status: string };
+        classified_cluster_name?: string;
+        classification_method?: string;
       };
       if (!res.ok) {
         setError(data.error || "Không thể thêm câu hỏi");
         return;
       }
       setQuestion("");
+      setUserExample("");
       setSourceUrl("");
+      const clsLabel = data.classified_cluster_name
+        ? ` · ${
+            data.classification_method === "ai"
+              ? "AI phân loại vào cụm"
+              : data.classification_method === "keyword"
+                ? "Tự động phân loại vào cụm"
+                : "Cụm"
+          } «${data.classified_cluster_name}»`
+        : "";
       setMessage(
-        `Đã thêm & phân tích chủ đề (trạng thái: ${data.topic?.status || "analyzed"}). Xem tại mục Chủ đề & SEO.`
+        `Đã thêm & phân tích chủ đề${clsLabel} (trạng thái: ${data.topic?.status || "analyzed"}). Xem tại mục Chủ đề & SEO.`
       );
     } finally {
       setBusy(false);
@@ -129,43 +143,74 @@ export default function SourcesClient({
         )}
 
         <section className="bg-light-surface-card border border-light-admin-border rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
-          <h2 className="font-headline text-base font-semibold">
-            + Thêm câu hỏi thủ công (P0 — chạy phân tích &amp; lọc YMYL ngay)
-          </h2>
-          <form onSubmit={handleManualSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-3">
-            <input
-              type="text"
-              required
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              placeholder="Ví dụ: Email tên miền riêng bị vào Spam Gmail cách cấu hình SPF DKIM DMARC"
-              className="md:col-span-6 rounded border border-light-admin-border px-3 py-2 text-sm"
+          <div>
+            <h2 className="font-headline text-base font-semibold">
+              + Thêm câu hỏi thủ công (AI tự phân loại cụm &amp; chấm điểm SEO ngay)
+            </h2>
+            <p className="text-xs text-light-admin-on-surface-variant mt-0.5">
+              Nhập câu hỏi kèm ví dụ thực tế / tình huống cụ thể (nếu có) — AI sẽ tự chọn đúng chuyên mục và dùng ví dụ đó để nghiên cứu &amp; viết bài sát thực tế hơn.
+            </p>
+          </div>
+          <form onSubmit={handleManualSubmit} className="flex flex-col gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+              <input
+                type="text"
+                required
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                placeholder="Câu hỏi / Chủ đề (VD: Email tên miền riêng bị vào Spam Gmail cách cấu hình SPF DKIM DMARC)"
+                className="md:col-span-8 rounded border border-light-admin-border px-3 py-2 text-sm"
+              />
+              <input
+                type="url"
+                value={sourceUrl}
+                onChange={(e) => setSourceUrl(e.target.value)}
+                placeholder="URL tài liệu tham chiếu (tùy chọn)"
+                className="md:col-span-4 rounded border border-light-admin-border px-3 py-2 text-sm"
+              />
+            </div>
+
+            <textarea
+              rows={3}
+              value={userExample}
+              onChange={(e) => setUserExample(e.target.value)}
+              placeholder="Ví dụ thực tế / Ngữ cảnh cụ thể của người dùng (tùy chọn) — VD: Shop Etsy mới mở bị khóa ngay sau khi đổi tài khoản Payoneer, nhận mail báo 'account suspended'; hoặc bản ghi TXT / dòng log lỗi thực tế đang gặp..."
+              className="w-full rounded border border-light-admin-border px-3 py-2 text-sm leading-relaxed"
             />
-            <input
-              type="url"
-              value={sourceUrl}
-              onChange={(e) => setSourceUrl(e.target.value)}
-              placeholder="URL tham chiếu (tùy chọn)"
-              className="md:col-span-3 rounded border border-light-admin-border px-3 py-2 text-sm"
-            />
-            <select
-              value={clusterId}
-              onChange={(e) => setClusterId(e.target.value)}
-              className="md:col-span-2 rounded border border-light-admin-border px-2 py-2 text-sm bg-light-surface-card"
-            >
-              {clusters.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="submit"
-              disabled={busy}
-              className="md:col-span-1 rounded bg-primary text-on-primary px-3 py-2 text-sm font-semibold disabled:opacity-60"
-            >
-              Thêm
-            </button>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="flex items-center gap-2 text-xs">
+                <span className="font-medium text-light-admin-on-surface-variant">
+                  Chuyên mục:
+                </span>
+                <select
+                  value={clusterId}
+                  onChange={(e) => setClusterId(e.target.value)}
+                  className="rounded border border-light-admin-border px-2.5 py-1.5 text-sm bg-light-surface-card"
+                >
+                  <option value="">
+                    ✨ Tự động phân loại bằng AI (Khuyên dùng)
+                  </option>
+                  {clusters.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      Chọn thủ công: {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded bg-primary text-on-primary px-4 py-2 text-sm font-semibold disabled:opacity-60"
+              >
+                {busy
+                  ? clusterId === ""
+                    ? "AI đang phân loại & phân tích..."
+                    : "Đang thêm & phân tích..."
+                  : "+ Thêm câu hỏi"}
+              </button>
+            </div>
           </form>
         </section>
 

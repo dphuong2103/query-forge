@@ -58,6 +58,7 @@ type ScoringTopicItem struct {
 type DraftContext struct {
 	TopicID          uuid.UUID           `json:"topic_id"`
 	CanonicalQueryVI string              `json:"canonical_query_vi"`
+	UserExample      string              `json:"user_example,omitempty"`
 	ClusterSlug      string              `json:"cluster_slug"`
 	ClusterName      string              `json:"cluster_name"`
 	Summary          string              `json:"summary"`
@@ -172,7 +173,7 @@ func BuildScoringClassifiersPack(jobID uuid.UUID, systemPrompt string, items []S
 	return b.String()
 }
 
-func BuildResearchPack(jobID, topicID uuid.UUID, topicVI, clusterSlug, systemPrompt string, sources []ai.FetchedSource) string {
+func BuildResearchPack(jobID, topicID uuid.UUID, topicVI, clusterSlug, systemPrompt, userExample string, sources []ai.FetchedSource) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# QueryForge Prompt Pack — Bước 3: Nghiên cứu tài liệu chính thức (`research`)\n\n")
 	fmt.Fprintf(&b, "- **Job ID (Bắt buộc giữ nguyên):** `%s`\n", jobID.String())
@@ -180,6 +181,12 @@ func BuildResearchPack(jobID, topicID uuid.UUID, topicVI, clusterSlug, systemPro
 	fmt.Fprintf(&b, "- **Chủ đề tiếng Việt:** %s\n", topicVI)
 	fmt.Fprintf(&b, "- **Cụm chủ đề:** `%s`\n\n", clusterSlug)
 	b.WriteString(llmOutputDirective + "\n\n")
+
+	if strings.TrimSpace(userExample) != "" {
+		b.WriteString("## Ví dụ thực tế / Ngữ cảnh cụ thể từ người dùng\n\n")
+		b.WriteString(strings.TrimSpace(userExample) + "\n\n")
+		b.WriteString("*Hãy ưu tiên tra cứu tài liệu chính thức giải quyết trực tiếp tình huống thực tế trên (mã lỗi, cấu hình, điều kiện cụ thể).*\n\n")
+	}
 
 	if strings.TrimSpace(systemPrompt) != "" {
 		b.WriteString("## Hướng dẫn hệ thống\n\n" + strings.TrimSpace(systemPrompt) + "\n\n")
@@ -246,6 +253,12 @@ func BuildDraftPack(jobID uuid.UUID, systemPrompt string, ctx DraftContext) stri
 
 	if strings.TrimSpace(systemPrompt) != "" {
 		b.WriteString("## Hướng dẫn biên tập\n\n" + strings.TrimSpace(systemPrompt) + "\n\n")
+	}
+
+	if strings.TrimSpace(ctx.UserExample) != "" {
+		b.WriteString("## Ví dụ thực tế cần lồng ghép & giải quyết trực tiếp trong bài\n\n")
+		b.WriteString(strings.TrimSpace(ctx.UserExample) + "\n\n")
+		b.WriteString("*Yêu cầu:* Hãy giải quyết trực tiếp tình huống thực tế này trong bài viết (có thể trình bày thành mục ví dụ minh họa / cách xử lý cho trường hợp cụ thể dựa trên tài liệu chính thức, nhưng KHÔNG bịa đặt rằng tác giả đã thử nghiệm vật lý trực tiếp).\n\n")
 	}
 
 	b.WriteString("## Tóm tắt nghiên cứu & Danh sách URL được phép trích dẫn\n\n")

@@ -53,13 +53,22 @@ func (PurgeExpiredRawArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{Queue: jobs.DefaultQueue, MaxAttempts: 2}
 }
 
+type ClusterClassifier interface {
+	ClassifyClusterSlug(ctx context.Context, question, userExample string, clusters map[string]string) (string, bool)
+}
+
 type Service struct {
-	pool         *pgxpool.Pool
-	queries      *sqlc.Queries
-	riverClient  *river.Client[pgx.Tx]
-	adapters     map[string]Adapter
-	serpProvider scoring.SERPProvider
-	logger       *slog.Logger
+	pool              *pgxpool.Pool
+	queries           *sqlc.Queries
+	riverClient       *river.Client[pgx.Tx]
+	adapters          map[string]Adapter
+	serpProvider      scoring.SERPProvider
+	clusterClassifier ClusterClassifier
+	logger            *slog.Logger
+}
+
+func (s *Service) SetClusterClassifier(c ClusterClassifier) {
+	s.clusterClassifier = c
 }
 
 func NewService(pool *pgxpool.Pool, queries *sqlc.Queries, riverClient *river.Client[pgx.Tx], serpProvider scoring.SERPProvider, logger *slog.Logger) *Service {
@@ -570,6 +579,7 @@ func (s *Service) HandleTriggerCollect(w http.ResponseWriter, r *http.Request) {
 type manualSubmitRequest struct {
 	Question         string `json:"question"`
 	CanonicalQueryVI string `json:"canonical_query_vi"`
+	UserExample      string `json:"user_example"`
 	SourceURL        string `json:"source_url"`
 	ClusterID        string `json:"cluster_id"`
 	AnalyzeNow       *bool  `json:"analyze_now"`
@@ -586,6 +596,7 @@ func (s *Service) HandleManualSubmit(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "question is required")
 		return
 	}
+	userExample := strings.TrimSpace(req.UserExample)
 
 	siteRow, err := s.defaultSite(r.Context())
 	if err != nil {
@@ -601,7 +612,14 @@ func (s *Service) HandleManualSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	clusters, err := s.queries.ListClustersBySite(r.Context(), siteRow.ID)
+	if err != nil || len(clusters) == 0 {
+		writeJSONError(w, http.StatusBadRequest, "no clusters configured")
+		return
+	}
+
 	var clusterID uuid.UUID
+	classificationMethod := "manual"
 	if strings.TrimSpace(req.ClusterID) != "" {
 		clusterID, err = uuid.Parse(strings.TrimSpace(req.ClusterID))
 		if err != nil {
@@ -609,12 +627,37 @@ func (s *Service) HandleManualSubmit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		clusters, err := s.queries.ListClustersBySite(r.Context(), siteRow.ID)
-		if err != nil || len(clusters) == 0 {
-			writeJSONError(w, http.StatusBadRequest, "no clusters configured")
-			return
+		// Auto-classify via AI first when available, falling back to keyword matcher.
+		classificationMethod = "keyword"
+		if s.clusterClassifier != nil {
+			clusterMap := make(map[string]string, len(clusters))
+			slugToID := make(map[string]uuid.UUID, len(clusters))
+			for _, c := range clusters {
+				desc := strings.TrimSpace(c.Name)
+				if d := strings.TrimSpace(c.Description); d != "" {
+					desc += " — " + d
+				}
+				clusterMap[c.Slug] = desc
+				slugToID[c.Slug] = c.ID
+			}
+			if slug, ok := s.clusterClassifier.ClassifyClusterSlug(r.Context(), qText, userExample, clusterMap); ok {
+				if matchedID, found := slugToID[slug]; found {
+					clusterID = matchedID
+					classificationMethod = "ai"
+				}
+			}
 		}
-		clusterID = matchClusterID(qText, clusters)
+		if clusterID == uuid.Nil {
+			clusterID = matchClusterID(qText+"\n"+userExample, clusters)
+		}
+	}
+
+	classifiedClusterName := ""
+	for _, c := range clusters {
+		if c.ID == clusterID {
+			classifiedClusterName = c.Name
+			break
+		}
 	}
 
 	extID := StableExternalID("manual", qText+"|"+strings.TrimSpace(req.SourceURL))
@@ -629,6 +672,10 @@ func (s *Service) HandleManualSubmit(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+
+	if userExample != "" && s.pool != nil {
+		_, _ = s.pool.Exec(r.Context(), `UPDATE topics SET user_example = $2, updated_at = NOW() WHERE id = $1`, topic.ID, userExample)
 	}
 
 	analyzeNow := true
@@ -648,17 +695,21 @@ func (s *Service) HandleManualSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"raw_item": raw,
-		"topic":    topic,
-		"analysis": eval,
+		"raw_item":                raw,
+		"topic":                   topic,
+		"user_example":            userExample,
+		"classified_cluster_name": classifiedClusterName,
+		"classification_method":   classificationMethod,
+		"analysis":                eval,
 	})
 }
 
 type topicWithRuntimeRow struct {
 	sqlc.ListTopicsWithAnalysisRow
-	IsRunning bool   `json:"is_running"`
-	E2EStatus string `json:"e2e_status"`
-	E2EStage  string `json:"e2e_stage"`
+	UserExample string `json:"user_example"`
+	IsRunning   bool   `json:"is_running"`
+	E2EStatus   string `json:"e2e_status"`
+	E2EStage    string `json:"e2e_stage"`
 }
 
 func (s *Service) HandleListTopics(w http.ResponseWriter, r *http.Request) {
@@ -679,8 +730,21 @@ func (s *Service) HandleListTopics(w http.ResponseWriter, r *http.Request) {
 	}
 	e2eByTopic := map[uuid.UUID]e2eState{}
 	activeCLITopic := map[uuid.UUID]bool{}
+	exampleByTopic := map[uuid.UUID]string{}
 
 	if s.pool != nil {
+		if urows, qErr := s.pool.Query(r.Context(), `
+			SELECT id, user_example FROM topics WHERE site_id = $1 AND user_example <> ''
+		`, siteRow.ID); qErr == nil {
+			defer urows.Close()
+			for urows.Next() {
+				var tid uuid.UUID
+				var ex string
+				if urows.Scan(&tid, &ex) == nil {
+					exampleByTopic[tid] = ex
+				}
+			}
+		}
 		if erows, qErr := s.pool.Query(r.Context(), `
 			SELECT DISTINCT ON (topic_id) topic_id, status, current_stage
 			FROM e2e_runs
@@ -721,6 +785,7 @@ func (s *Service) HandleListTopics(w http.ResponseWriter, r *http.Request) {
 		}
 		enriched = append(enriched, topicWithRuntimeRow{
 			ListTopicsWithAnalysisRow: row,
+			UserExample:               exampleByTopic[row.ID],
 			IsRunning:                 isRunning,
 			E2EStatus:                 st.status,
 			E2EStage:                  st.stage,
@@ -749,6 +814,7 @@ func (s *Service) HandleListTopics(w http.ResponseWriter, r *http.Request) {
 type editTopicRequest struct {
 	ClusterID                 *string `json:"cluster_id"`
 	CanonicalQueryVI          *string `json:"canonical_query_vi"`
+	UserExample               *string `json:"user_example"`
 	SearchIntent              *string `json:"search_intent"`
 	MonetizationNote          *string `json:"monetization_note"`
 	MonetizationOverrideScore *int32  `json:"monetization_override_score"`
@@ -826,6 +892,9 @@ func (s *Service) HandleUpdateTopic(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "failed to update topic")
 		return
+	}
+	if req.UserExample != nil && s.pool != nil {
+		_, _ = s.pool.Exec(r.Context(), `UPDATE topics SET user_example = $2, updated_at = NOW() WHERE id = $1`, id, strings.TrimSpace(*req.UserExample))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"topic": updated})
 }
@@ -1049,19 +1118,19 @@ func matchClusterID(text string, clusters []sqlc.Cluster) uuid.UUID {
 		bySlug[c.Slug] = c.ID
 	}
 	switch {
-	case strings.Contains(lower, "spf") || strings.Contains(lower, "dkim") || strings.Contains(lower, "dmarc") || strings.Contains(lower, "workspace") || strings.Contains(lower, "gmail") || strings.Contains(lower, "email"):
+	case strings.Contains(lower, "spf") || strings.Contains(lower, "dkim") || strings.Contains(lower, "dmarc") || strings.Contains(lower, "workspace") || strings.Contains(lower, "gmail") || strings.Contains(lower, "email") || strings.Contains(lower, "mx ") || strings.Contains(lower, "smtp") || strings.Contains(lower, "outlook"):
 		if id, ok := bySlug["email-workspace"]; ok {
 			return id
 		}
-	case strings.Contains(lower, "etsy") || strings.Contains(lower, "shopify") || strings.Contains(lower, "payoneer") || strings.Contains(lower, "stripe"):
+	case strings.Contains(lower, "etsy") || strings.Contains(lower, "shopify") || strings.Contains(lower, "payoneer") || strings.Contains(lower, "stripe") || strings.Contains(lower, "paypal") || strings.Contains(lower, "amazon") || strings.Contains(lower, "ebay") || strings.Contains(lower, "tiktok shop"):
 		if id, ok := bySlug["ban-hang-quoc-te"]; ok {
 			return id
 		}
-	case strings.Contains(lower, "apps script") || strings.Contains(lower, "sheets") || strings.Contains(lower, "excel") || strings.Contains(lower, "n8n") || strings.Contains(lower, "notion"):
+	case strings.Contains(lower, "apps script") || strings.Contains(lower, "sheets") || strings.Contains(lower, "excel") || strings.Contains(lower, "n8n") || strings.Contains(lower, "notion") || strings.Contains(lower, "zapier") || strings.Contains(lower, "make.com") || strings.Contains(lower, "webhook") || strings.Contains(lower, "tự động"):
 		if id, ok := bySlug["tu-dong-hoa"]; ok {
 			return id
 		}
-	case strings.Contains(lower, "wordpress") || strings.Contains(lower, "hosting") || strings.Contains(lower, "nginx") || strings.Contains(lower, "mariadb") || strings.Contains(lower, "cloudflare"):
+	case strings.Contains(lower, "wordpress") || strings.Contains(lower, "wp-") || strings.Contains(lower, "hosting") || strings.Contains(lower, "nginx") || strings.Contains(lower, "mariadb") || strings.Contains(lower, "mysql") || strings.Contains(lower, "cloudflare") || strings.Contains(lower, "cpanel") || strings.Contains(lower, "ssl"):
 		if id, ok := bySlug["wordpress-hosting"]; ok {
 			return id
 		}

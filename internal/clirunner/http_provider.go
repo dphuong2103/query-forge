@@ -474,3 +474,58 @@ func (s *Service) recordAPISpend(providerID, model string, tokensIn, tokensOut i
 		VALUES ($1::uuid, 'ai', $2, $3, $4, $5, $6, '')
 	`, siteID, providerID, model, costUSD, tokensIn, tokensOut)
 }
+
+// ClassifyClusterSlug uses the admin's active AI provider (HTTP API or CLI) to
+// classify a manually submitted question + optional real-world example into the
+// single best matching cluster slug. Returns ("", false) cleanly if no AI
+// provider is connected or on timeout so callers can fall back gracefully.
+func (s *Service) ClassifyClusterSlug(ctx context.Context, question, userExample string, clusters map[string]string) (string, bool) {
+	if len(clusters) == 0 {
+		return "", false
+	}
+	spec, binPath, err := s.resolveProviderForLoop(ctx, "")
+	if err != nil {
+		return "", false
+	}
+
+	var b strings.Builder
+	b.WriteString("Phân loại câu hỏi kỹ thuật sau vào ĐÚNG 1 cụm chuyên mục phù hợp nhất trong danh sách bên dưới.\n")
+	b.WriteString("CHỈ trả về duy nhất JSON hợp lệ dạng {\"cluster_slug\":\"<slug>\"} (không giải thích thêm).\n\n")
+	b.WriteString("Danh sách cụm chuyên mục hợp lệ:\n")
+	for slug, desc := range clusters {
+		fmt.Fprintf(&b, "- `%s`: %s\n", slug, desc)
+	}
+	b.WriteString("\nCâu hỏi: " + strings.TrimSpace(question) + "\n")
+	if ex := strings.TrimSpace(userExample); ex != "" {
+		b.WriteString("Ví dụ thực tế từ người dùng:\n" + ex + "\n")
+	}
+
+	classifyCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	raw, err := s.runCLISync(classifyCtx, spec, binPath, "", b.String(), false, &cappedLogBuffer{maxBytes: 4096}, nil)
+	if err != nil {
+		return "", false
+	}
+
+	// Parse {"cluster_slug":"..."} first, then fallback to matching any valid slug mentioned.
+	cleaned := strings.TrimSpace(raw)
+	if start, end := strings.IndexByte(cleaned, '{'), strings.LastIndexByte(cleaned, '}'); start >= 0 && end > start {
+		var parsed struct {
+			ClusterSlug string `json:"cluster_slug"`
+		}
+		if json.Unmarshal([]byte(cleaned[start:end+1]), &parsed) == nil {
+			slug := strings.ToLower(strings.TrimSpace(parsed.ClusterSlug))
+			if _, ok := clusters[slug]; ok {
+				return slug, true
+			}
+		}
+	}
+	lower := strings.ToLower(cleaned)
+	for slug := range clusters {
+		if strings.Contains(lower, strings.ToLower(slug)) {
+			return slug, true
+		}
+	}
+	return "", false
+}

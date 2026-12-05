@@ -83,6 +83,7 @@ export interface TopicRow {
   missing_data?: string[] | null;
   serp_snapshot_json?: SERPResult[] | null;
   official_source_url?: string | null;
+  user_example?: string;
   is_running?: boolean;
   e2e_status?: string;
   e2e_stage?: string;
@@ -122,6 +123,7 @@ export default function TopicsClient({
   const [clusterFilter, setClusterFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [editQuery, setEditQuery] = useState("");
+  const [editUserExample, setEditUserExample] = useState<string | null>(null);
   const [editClusterId, setEditClusterId] = useState("");
   const [rejectReason, setRejectReason] = useState("");
   const [mergeTargetId, setMergeTargetId] = useState("");
@@ -419,6 +421,7 @@ export default function TopicsClient({
   function selectTopic(t: TopicRow) {
     setSelectedId(t.id);
     setEditQuery(t.canonical_query_vi);
+    setEditUserExample(t.user_example || "");
     setResearchJobId(null);
     setResearchRun(null);
     setEditClusterId(t.cluster_id);
@@ -437,6 +440,10 @@ export default function TopicsClient({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         canonical_query_vi: editQuery || selected.canonical_query_vi,
+        user_example:
+          editUserExample !== null
+            ? editUserExample
+            : selected.user_example || "",
         cluster_id: editClusterId || selected.cluster_id,
       }),
     });
@@ -927,13 +934,26 @@ export default function TopicsClient({
                   </div>
                 )}
 
-                {/* Edit Canonical VN Query & Cluster */}
+                {/* Edit Canonical VN Query, User Example & Cluster */}
                 <div className="flex flex-col gap-2 border-b border-light-admin-border pb-3">
-                  <div className="text-xs font-semibold">Chỉnh sửa truy vấn VN &amp; cụm</div>
+                  <div className="text-xs font-semibold">
+                    Chỉnh sửa truy vấn VN, ví dụ thực tế &amp; cụm
+                  </div>
                   <input
                     type="text"
                     value={editQuery || selected.canonical_query_vi}
                     onChange={(e) => setEditQuery(e.target.value)}
+                    className="rounded border border-light-admin-border px-2 py-1.5 text-xs"
+                  />
+                  <textarea
+                    rows={2}
+                    value={
+                      editUserExample !== null
+                        ? editUserExample
+                        : selected.user_example || ""
+                    }
+                    onChange={(e) => setEditUserExample(e.target.value)}
+                    placeholder="Ví dụ thực tế / ngữ cảnh người dùng (AI dùng khi Nghiên cứu & Viết bài)..."
                     className="rounded border border-light-admin-border px-2 py-1.5 text-xs"
                   />
                   <div className="flex gap-2">
