@@ -19,10 +19,10 @@ import (
 	"github.com/orca/query-forge/internal/pipeline"
 )
 
-// AutoPublisher publishes an article live with index_status='noindex' once QA
-// completes with zero unresolved blocking flags.
+// AutoPublisher publishes an article live once QA completes with zero unresolved blocking flags.
 type AutoPublisher interface {
 	AutoPublishNoIndex(ctx context.Context, articleID uuid.UUID, publisherID pgtype.UUID) error
+	AutoPublishIndex(ctx context.Context, articleID uuid.UUID, publisherID pgtype.UUID) error
 }
 
 // InferModelVendor determines the underlying LLM vendor ("openai", "anthropic",
@@ -792,16 +792,31 @@ func (s *Service) RunUpgradedQAForArticle(
 		) VALUES ($1, $2, 'cross_vendor_qa', $3, $4, $5, $6, $7)
 	`, articleID, revCount, overallPassed, int32(finalScore), metaChecksBytes, findingsBytes, combinedRevReq)
 
-	// Step D: Auto-publish as NOINDEX when QA passes with 0 unresolved blocking flags!
+	// Step D: Auto-publish when QA passes with 0 unresolved blocking flags!
+	// If automation_settings.auto_publish_index is TRUE -> publish directly as public INDEX.
+	// Otherwise if cli_loop_config.auto_publish_noindex is TRUE -> publish as NOINDEX awaiting owner approval.
 	autoPublished := false
 	cfg := s.GetLoopConfig(ctx)
-	if overallPassed && blockingCount == 0 && cfg.AutoPublishNoIndex && s.autoPublisher != nil && nextArtStatus != "published" {
-		if apErr := s.autoPublisher.AutoPublishNoIndex(ctx, articleID, createdBy); apErr == nil {
-			autoPublished = true
-			nextIndexStatus = "noindex"
-			writeLog("✓ Đã tự động xuất bản bài viết ở chế độ NOINDEX (chờ biên tập viên kiểm tra 3 luận điểm chính để chuyển sang INDEX).\n")
-		} else {
-			writeLog(fmt.Sprintf("⚠ Không thể tự động xuất bản noindex: %v\n", apErr))
+	autoPublishIndex := false
+	_ = s.pool.QueryRow(ctx, `SELECT COALESCE(auto_publish_index, FALSE) FROM automation_settings WHERE id = 1`).Scan(&autoPublishIndex)
+
+	if overallPassed && blockingCount == 0 && s.autoPublisher != nil {
+		if autoPublishIndex && (nextArtStatus != "published" || nextIndexStatus != "index") {
+			if apErr := s.autoPublisher.AutoPublishIndex(ctx, articleID, createdBy); apErr == nil {
+				autoPublished = true
+				nextIndexStatus = "index"
+				writeLog("✓ Đã tự động xuất bản & lập chỉ mục công khai (INDEX) sau khi QA chéo hãng đạt 0 cờ chặn.\n")
+			} else {
+				writeLog(fmt.Sprintf("⚠ Không thể tự động xuất bản index: %v\n", apErr))
+			}
+		} else if !autoPublishIndex && cfg.AutoPublishNoIndex && nextArtStatus != "published" {
+			if apErr := s.autoPublisher.AutoPublishNoIndex(ctx, articleID, createdBy); apErr == nil {
+				autoPublished = true
+				nextIndexStatus = "noindex"
+				writeLog("✓ Đã tự động xuất bản bài viết ở chế độ NOINDEX (chờ biên tập viên kiểm tra 3 luận điểm chính để chuyển sang INDEX).\n")
+			} else {
+				writeLog(fmt.Sprintf("⚠ Không thể tự động xuất bản noindex: %v\n", apErr))
+			}
 		}
 	}
 

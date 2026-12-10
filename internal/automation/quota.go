@@ -56,8 +56,9 @@ func ComputeQuotaPure(
 		StaleArticlesCount: staleCount,
 	}
 
-	// Backpressure: if >= 5 articles are pending review, stop drafting completely.
-	if pendingReview >= cfg.BackpressurePendingLimit {
+	// Backpressure: in manual-review mode, if >= 5 articles are pending review, stop drafting completely.
+	// In hands-free Auto-Publish (INDEX) mode, clean articles publish directly as index without waiting for manual review.
+	if !cfg.AutoPublishIndex && pendingReview >= cfg.BackpressurePendingLimit {
 		st.BackpressureActive = true
 		st.RampStage = "backpressure_paused"
 		st.RampRationale = "Tạm dừng viết mới do có >= giới hạn bài chờ duyệt (backpressure)."
@@ -66,18 +67,32 @@ func ComputeQuotaPure(
 		return st
 	}
 
-	// Ramp: days 1-14 -> 1/day. From day 15 -> 2/day ONLY IF 7d QA flag rate < 20% AND pending review < 3.
+	// Ramp: days 1-14 -> initial quota. From day 15 -> step2 quota ONLY IF 7d QA flag rate < threshold
+	// (and pending review < limit when manual review is active).
 	quota := cfg.RampInitialQuota
+	pendingOK := cfg.AutoPublishIndex || pendingReview < cfg.RampMaxPendingReview
 	if daysSinceLaunch <= cfg.RampInitialDays {
 		st.RampStage = "initial_ramp"
-		st.RampRationale = "Giai đoạn khởi động (Ngày 1–14): giữ nhịp ổn định."
-	} else if qaFlagRate7dPct < cfg.RampMaxQAFlagRatePct && pendingReview < cfg.RampMaxPendingReview {
+		if cfg.AutoPublishIndex {
+			st.RampRationale = "Tự động xuất bản (INDEX) — Giai đoạn khởi động (Ngày 1–14)."
+		} else {
+			st.RampRationale = "Giai đoạn khởi động (Ngày 1–14): giữ nhịp ổn định."
+		}
+	} else if qaFlagRate7dPct < cfg.RampMaxQAFlagRatePct && pendingOK {
 		quota = cfg.RampStep2Quota
 		st.RampStage = "ramped_up"
-		st.RampRationale = "Từ Ngày 15+ với tỷ lệ cờ QA 7 ngày < 20% và < 3 bài chờ duyệt."
+		if cfg.AutoPublishIndex {
+			st.RampRationale = "Tự động xuất bản (INDEX) — Từ Ngày 15+ với tỷ lệ cờ QA 7 ngày đạt chuẩn."
+		} else {
+			st.RampRationale = "Từ Ngày 15+ với tỷ lệ cờ QA 7 ngày < 20% và < 3 bài chờ duyệt."
+		}
 	} else {
 		st.RampStage = "ramp_held_back"
-		st.RampRationale = "Đã qua Ngày 15 nhưng giữ mức 1 bài/ngày do cờ QA 7 ngày >= 20% hoặc >= 3 bài chờ duyệt."
+		if cfg.AutoPublishIndex {
+			st.RampRationale = "Đã qua Ngày 15 nhưng giữ mức khởi động do tỷ lệ cờ QA 7 ngày >= ngưỡng cho phép."
+		} else {
+			st.RampRationale = "Đã qua Ngày 15 nhưng giữ mức 1 bài/ngày do cờ QA 7 ngày >= 20% hoặc >= 3 bài chờ duyệt."
+		}
 	}
 
 	if quota > hardCap {

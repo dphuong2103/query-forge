@@ -142,6 +142,7 @@ export interface AutomationDashboardPayload {
     score_time: string;
     draft_time: string;
     max_owner_rewrites: number;
+    auto_publish_index?: boolean;
     paused: boolean;
     pause_reason: string;
     paused_by: string;
@@ -646,11 +647,22 @@ export default function AdminOverviewClient({
                   {dash.settings.paused ? "Đã tạm dừng" : "Đang chạy tự động"}
                 </span>
               </div>
-              <span className="text-[11px] text-light-admin-on-surface-variant">
-                Ngày thứ {dash.quota.days_since_launch} · QA flag 7d:{" "}
-                <strong className="font-code">
-                  {dash.quota.qa_flag_rate_7d_pct.toFixed(1)}%
-                </strong>
+              <span className="text-[11px] text-light-admin-on-surface-variant flex flex-wrap items-center gap-1.5">
+                <span>
+                  Ngày thứ {dash.quota.days_since_launch} · QA flag 7d:{" "}
+                  <strong className="font-code">
+                    {dash.quota.qa_flag_rate_7d_pct.toFixed(1)}%
+                  </strong>
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 rounded font-code text-[10px] font-semibold ${
+                    dash.settings.auto_publish_index
+                      ? "bg-success-container text-on-success-container"
+                      : "bg-amber-container text-on-amber-container"
+                  }`}
+                >
+                  {dash.settings.auto_publish_index ? "AUTO-INDEX" : "NOINDEX CHỜ DUYỆT"}
+                </span>
               </span>
             </div>
 
@@ -1297,6 +1309,14 @@ export default function AdminOverviewClient({
                     className="px-2 py-1 rounded border border-light-admin-border text-[11px] hover:border-primary"
                   >
                     03:00 Score
+                  </button>
+                  <button
+                    type="button"
+                    disabled={triggeringRun}
+                    onClick={() => triggerRun("draft", false)}
+                    className="px-2 py-1 rounded border border-primary/50 bg-primary-container/30 text-[11px] font-medium hover:border-primary"
+                  >
+                    04:00 Draft
                   </button>
                   <button
                     type="button"

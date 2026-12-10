@@ -38,6 +38,7 @@ func TestDueStagesAtAsiaHoChiMinh(t *testing.T) {
 
 func TestComputeQuotaRampBackpressureAndHardCap(t *testing.T) {
 	cfg := DefaultSettings()
+	cfg.AutoPublishIndex = false // test manual-review mode (backpressure + pending-review ramp guard)
 
 	// Days 1-14 -> 1/day
 	q1 := ComputeQuotaPure(cfg, 7, 0, 5.0, 0, 0)
@@ -79,6 +80,27 @@ func TestComputeQuotaRampBackpressureAndHardCap(t *testing.T) {
 	q7 := ComputeQuotaPure(cfg, 20, 0, 0.0, 3, 1)
 	if q7.RemainingToday != 0 {
 		t.Fatalf("expected 0 remaining after hard cap 3 used, got %+v", q7)
+	}
+}
+
+func TestComputeQuotaAutoPublishIndexMode(t *testing.T) {
+	cfg := DefaultSettings()
+	cfg.AutoPublishIndex = true
+
+	// Hands-free Auto-Publish (INDEX) mode does NOT stop for old pending noindex articles
+	q1 := ComputeQuotaPure(cfg, 20, 8, 5.0, 0, 0)
+	if q1.BackpressureActive || q1.EffectiveDailyQuota != 2 || q1.RemainingToday != 2 || q1.RampStage != "ramped_up" {
+		t.Fatalf("auto_publish_index should bypass pending-review backpressure & ramp guard, got %+v", q1)
+	}
+
+	// Still holds back ramp when 7d QA flag rate >= 20% and still enforces hard daily cap
+	q2 := ComputeQuotaPure(cfg, 20, 8, 25.0, 0, 0)
+	if q2.EffectiveDailyQuota != 1 || q2.RampStage != "ramp_held_back" {
+		t.Fatalf("high QA flag rate should still hold ramp in auto_publish_index mode, got %+v", q2)
+	}
+	q3 := ComputeQuotaPure(cfg, 20, 0, 0.0, 3, 0)
+	if q3.RemainingToday != 0 {
+		t.Fatalf("hard daily cap must still apply in auto_publish_index mode, got %+v", q3)
 	}
 }
 

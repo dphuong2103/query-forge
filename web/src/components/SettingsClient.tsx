@@ -28,6 +28,7 @@ export interface AutomationSettingsRecord {
   backpressure_pending_limit: number;
   stale_update_reserved_slots: number;
   max_owner_rewrites: number;
+  auto_publish_index: boolean;
   ks_qa_flag_rate_7d_pct: number;
   ks_indexed_drop_wow_pct: number;
   ks_monthly_ai_cap_usd: number;
@@ -81,6 +82,7 @@ const DEFAULT_AUTO: AutomationSettingsRecord = {
   backpressure_pending_limit: 5,
   stale_update_reserved_slots: 1,
   max_owner_rewrites: 2,
+  auto_publish_index: true,
   ks_qa_flag_rate_7d_pct: 30,
   ks_indexed_drop_wow_pct: 20,
   ks_monthly_ai_cap_usd: 50,
@@ -249,7 +251,9 @@ export default function SettingsClient({
                 />
               </label>
               <label className="flex flex-col gap-1">
-                <span className="font-medium">04:00 Viết + QA + noindex</span>
+                <span className="font-medium">
+                  04:00 Viết + QA + {cfg.auto_publish_index ? "Auto-Publish INDEX" : "noindex"}
+                </span>
                 <input
                   type="time"
                   value={cfg.draft_time}
@@ -320,6 +324,24 @@ export default function SettingsClient({
             <h2 className="font-headline text-sm font-semibold">
               2. Hạn mức xuất bản, Ramp &amp; Backpressure
             </h2>
+            <label className="flex items-start gap-2.5 rounded-lg border border-primary/30 bg-primary-container/25 px-3.5 py-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(cfg.auto_publish_index)}
+                onChange={(e) =>
+                  setCfg((p) => ({ ...p, auto_publish_index: e.target.checked }))
+                }
+                className="mt-0.5 h-4 w-4 accent-primary"
+              />
+              <span className="flex flex-col gap-0.5 text-xs">
+                <strong className="text-light-admin-on-surface">
+                  Tự động xuất bản &amp; lập chỉ mục công khai (INDEX) không cần duyệt tay
+                </strong>
+                <span className="text-[11px] text-light-admin-on-surface-variant">
+                  Khi bật: bài viết vượt qua QA chéo hãng với 0 cờ chặn sẽ tự động xuất bản ở trạng thái <code>index</code> (vào sitemap ngay lập tức) và không bị backpressure chờ duyệt làm dừng lịch hằng ngày. Bài còn cờ QA vẫn tự động viết lại tối đa 2 lần hoặc giữ lại ở mục «Bị QA gắn cờ».
+                </span>
+              </span>
+            </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               <label className="flex flex-col gap-1">
                 <span className="font-medium">Số ngày Ramp đầu</span>

@@ -660,7 +660,11 @@ func (s *Service) execDraft(ctx context.Context, cfg Settings, dryRun bool, logf
 			continue
 		}
 		succeeded++
-		logf("  ✓ E2E + QA chéo hãng + xuất bản noindex xong cho «%s»\n", it.Title)
+		if cfg.AutoPublishIndex {
+			logf("  ✓ E2E + QA chéo hãng + tự động xuất bản công khai (INDEX) xong cho «%s»\n", it.Title)
+		} else {
+			logf("  ✓ E2E + QA chéo hãng + xuất bản noindex xong cho «%s»\n", it.Title)
+		}
 	}
 
 	return "completed", len(workPlan), succeeded, failed, map[string]any{
@@ -917,7 +921,11 @@ func (s *Service) execFullDryRun(ctx context.Context, cfg Settings, logf func(st
 	draftWords := len(strings.Fields(draftOut.DirectAnswer + " " + draftOut.BodyMarkdown))
 	logf("  ✓ Đã dựng bản nháp dry-run (trong bộ nhớ, KHÔNG xuất bản):\n")
 	logf("    - Tiêu đề: %s\n", draftOut.Title)
-	logf("    - Độ dài: %d từ · Nguồn chính thức: %d · Trạng thái dự kiến nếu chạy thật: published (noindex)\n\n", draftWords, len(draftOut.References))
+	publishModeLabel := "published (noindex — chờ duyệt)"
+	if cfg.AutoPublishIndex {
+		publishModeLabel = "published (INDEX công khai — tự động khi QA 0 cờ chặn)"
+	}
+	logf("    - Độ dài: %d từ · Nguồn chính thức: %d · Trạng thái dự kiến nếu chạy thật: %s\n\n", draftWords, len(draftOut.References), publishModeLabel)
 
 	// 6. QA RESULT (Deterministic + Claim Map Verification + Cross-Vendor Check Status)
 	logf("── [04:00] BƯỚC 6: KIỂM ĐỊNH QA (QA RESULT · DRY-RUN) ──\n")

@@ -296,32 +296,52 @@ func EvaluateTopic(in EvaluateInput) ScoreEvaluation {
 		}
 	}
 
-	// Gate 4: Non-Duplicate Intent (< 40% VN SERP URL overlap or exact normalized key match)
+	// Gate 4: Non-Duplicate Intent (< 40% live VN SERP URL overlap, or < 70% query-token overlap in demo_mock SERP mode)
 	normKey := NormalizeQueryKey(in.CanonicalQueryVI)
+	isMockSERP := strings.EqualFold(strings.TrimSpace(in.SERP.Provider), "demo_mock")
 	maxOverlap := 0.0
 	var dupID string
+	dupThreshold := 0.40
+	if isMockSERP {
+		dupThreshold = 0.70
+	}
+	normTokens := strings.Fields(normKey)
 	for _, ex := range in.ExistingTopics {
 		if ex.NormalizedQueryKey == normKey && normKey != "" {
 			maxOverlap = 1.0
 			dupID = ex.TopicID
 			break
 		}
-		ov := jaccard(topURLs, ex.TopURLs)
+		var ov float64
+		if isMockSERP {
+			// Mock SERP returns identical template URLs per cluster, so compare normalized query tokens instead.
+			ov = jaccard(normTokens, strings.Fields(ex.NormalizedQueryKey))
+		} else {
+			ov = jaccard(topURLs, ex.TopURLs)
+		}
 		if ov > maxOverlap {
 			maxOverlap = ov
-			if ov >= 0.40 {
+			if ov >= dupThreshold {
 				dupID = ex.TopicID
 			}
 		}
 	}
 	dupGate := GateResult{
-		Passed:      maxOverlap < 0.40,
+		Passed:      maxOverlap < dupThreshold,
 		Measurement: "[Đo lường: Trùng lặp truy vấn & SERP Top 10]",
 	}
 	if dupGate.Passed {
-		dupGate.Reason = fmt.Sprintf("Độ trùng lặp SERP %.0f%% (< 40%%)", maxOverlap*100)
+		if isMockSERP {
+			dupGate.Reason = fmt.Sprintf("Độ trùng lặp truy vấn %.0f%% (< 70%%)", maxOverlap*100)
+		} else {
+			dupGate.Reason = fmt.Sprintf("Độ trùng lặp SERP %.0f%% (< 40%%)", maxOverlap*100)
+		}
 	} else {
-		dupGate.Reason = fmt.Sprintf("Trùng ý định tìm kiếm (SERP overlap %.0f%% >= 40%%) — nên gộp cụm", maxOverlap*100)
+		if isMockSERP {
+			dupGate.Reason = fmt.Sprintf("Trùng ý định truy vấn (%.0f%% >= 70%%) — nên gộp cụm", maxOverlap*100)
+		} else {
+			dupGate.Reason = fmt.Sprintf("Trùng ý định tìm kiếm (SERP overlap %.0f%% >= 40%%) — nên gộp cụm", maxOverlap*100)
+		}
 	}
 
 	// Gate 5: Multi-Step Depth

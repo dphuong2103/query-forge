@@ -60,69 +60,94 @@ func (a *StackExchangeAdapter) Collect(ctx context.Context, cfg map[string]any) 
 		sites = []string{"superuser"}
 	}
 	tags := stringSlice(cfg["tags"])
-	tagged := ""
+	dayIdx := time.Now().UTC().YearDay()
+
+	// Rotate through up to 2 tags per run and paginate by day so daily collection
+	// continuously discovers fresh technical Q&As instead of repeating page 1 of tags[0].
+	selectedTags := []string{""}
 	if len(tags) > 0 {
-		tagged = tags[0]
+		selectedTags = selectedTags[:0]
+		limit := len(tags)
+		if limit > 2 {
+			limit = 2
+		}
+		for i := 0; i < limit; i++ {
+			selectedTags = append(selectedTags, tags[(dayIdx+i)%len(tags)])
+		}
+	}
+	pageNum := (dayIdx % 4) + 1
+	sortBy := "votes"
+	if dayIdx%2 == 1 {
+		sortBy = "activity"
 	}
 
+	seenQ := map[string]bool{}
 	var out []CollectedItem
 	for _, seSite := range sites {
-		u, err := url.Parse(strings.TrimRight(base, "/") + "/questions")
-		if err != nil {
-			return nil, err
-		}
-		q := u.Query()
-		q.Set("order", "desc")
-		q.Set("sort", "votes")
-		q.Set("site", seSite)
-		q.Set("pagesize", "10")
-		if tagged != "" {
-			q.Set("tagged", tagged)
-		}
-		if a.APIKey != "" {
-			q.Set("key", a.APIKey)
-		}
-		u.RawQuery = q.Encode()
+		for _, tagged := range selectedTags {
+			u, err := url.Parse(strings.TrimRight(base, "/") + "/questions")
+			if err != nil {
+				return nil, err
+			}
+			q := u.Query()
+			q.Set("order", "desc")
+			q.Set("sort", sortBy)
+			q.Set("site", seSite)
+			q.Set("pagesize", "10")
+			q.Set("page", fmt.Sprintf("%d", pageNum))
+			if tagged != "" {
+				q.Set("tagged", tagged)
+			}
+			if a.APIKey != "" {
+				q.Set("key", a.APIKey)
+			}
+			u.RawQuery = q.Encode()
 
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-		if err != nil {
-			return nil, err
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			return nil, fmt.Errorf("stackexchange fetch (%s): %w", seSite, err)
-		}
-		var payload struct {
-			Items []struct {
-				QuestionID int64    `json:"question_id"`
-				Title      string   `json:"title"`
-				Link       string   `json:"link"`
-				Score      int      `json:"score"`
-				ViewCount  int      `json:"view_count"`
-				Tags       []string `json:"tags"`
-			} `json:"items"`
-		}
-		decErr := json.NewDecoder(resp.Body).Decode(&payload)
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("stackexchange status %d", resp.StatusCode)
-		}
-		if decErr != nil {
-			return nil, fmt.Errorf("decode stackexchange: %w", decErr)
-		}
-		for _, item := range payload.Items {
-			out = append(out, CollectedItem{
-				ExternalID: fmt.Sprintf("se_%s_%d", seSite, item.QuestionID),
-				SourceURL:  item.Link,
-				Title:      cleanHTMLText(item.Title),
-				Language:   "en",
-				Engagement: map[string]any{
-					"score":      item.Score,
-					"view_count": item.ViewCount,
-					"tags":       item.Tags,
-				},
-				LicenseTag: "CC BY-SA 4.0 (topic signal only)",
-			})
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+			if err != nil {
+				return nil, err
+			}
+			resp, err := client.Do(req)
+			if err != nil {
+				return nil, fmt.Errorf("stackexchange fetch (%s): %w", seSite, err)
+			}
+			var payload struct {
+				Items []struct {
+					QuestionID int64    `json:"question_id"`
+					Title      string   `json:"title"`
+					Link       string   `json:"link"`
+					Score      int      `json:"score"`
+					ViewCount  int      `json:"view_count"`
+					Tags       []string `json:"tags"`
+				} `json:"items"`
+			}
+			decErr := json.NewDecoder(resp.Body).Decode(&payload)
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				return nil, fmt.Errorf("stackexchange status %d", resp.StatusCode)
+			}
+			if decErr != nil {
+				return nil, fmt.Errorf("decode stackexchange: %w", decErr)
+			}
+			for _, item := range payload.Items {
+				extID := fmt.Sprintf("se_%s_%d", seSite, item.QuestionID)
+				if seenQ[extID] {
+					continue
+				}
+				seenQ[extID] = true
+				out = append(out, CollectedItem{
+					ExternalID: extID,
+					SourceURL:  item.Link,
+					Title:      cleanHTMLText(item.Title),
+					Language:   "en",
+					Engagement: map[string]any{
+						"score":      item.Score,
+						"view_count": item.ViewCount,
+						"tags":       item.Tags,
+					},
+					LicenseTag: "CC BY-SA 4.0 (topic signal only)",
+				})
+			}
 		}
 	}
 	return out, nil
@@ -149,14 +174,20 @@ func (a *GitHubAdapter) Collect(ctx context.Context, cfg map[string]any) ([]Coll
 	}
 
 	repos := stringSlice(cfg["repos"])
+	ghPage := (time.Now().UTC().YearDay() % 3) + 1
+	noiseTitles := []string{
+		"license", "licensing", "gpl", "mit ", "open source", "gaslighting",
+		"contributor agreement", "code of conduct", "roadmap", "rfc:", "proposal:",
+		"choosing the javascript framework",
+	}
 	var out []CollectedItem
 	for _, repo := range repos {
 		repo = strings.TrimSpace(repo)
 		if !strings.Contains(repo, "/") {
 			continue
 		}
-		endpoint := fmt.Sprintf("%s/repos/%s/issues?state=all&sort=comments&direction=desc&per_page=10",
-			strings.TrimRight(base, "/"), repo)
+		endpoint := fmt.Sprintf("%s/repos/%s/issues?state=all&sort=updated&direction=desc&per_page=15&page=%d",
+			strings.TrimRight(base, "/"), repo, ghPage)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 		if err != nil {
 			return nil, err
@@ -191,6 +222,17 @@ func (a *GitHubAdapter) Collect(ctx context.Context, cfg map[string]any) ([]Coll
 		}
 		for _, issue := range issues {
 			if issue.PullRequest != nil {
+				continue
+			}
+			lowerTitle := strings.ToLower(issue.Title)
+			skipNoise := false
+			for _, kw := range noiseTitles {
+				if strings.Contains(lowerTitle, kw) {
+					skipNoise = true
+					break
+				}
+			}
+			if skipNoise {
 				continue
 			}
 			out = append(out, CollectedItem{

@@ -64,6 +64,7 @@ type Settings struct {
 	BackpressurePendingLimit int     `json:"backpressure_pending_limit"`
 	StaleUpdateReservedSlots int     `json:"stale_update_reserved_slots"`
 	MaxOwnerRewrites         int     `json:"max_owner_rewrites"`
+	AutoPublishIndex         bool    `json:"auto_publish_index"`
 
 	KSQAFlagRate7dPct    float64 `json:"ks_qa_flag_rate_7d_pct"`
 	KSIndexedDropWoWPct  float64 `json:"ks_indexed_drop_wow_pct"`
@@ -118,6 +119,7 @@ func DefaultSettings() Settings {
 		BackpressurePendingLimit:  5,
 		StaleUpdateReservedSlots:  1,
 		MaxOwnerRewrites:          2,
+		AutoPublishIndex:          true,
 		KSQAFlagRate7dPct:         30.0,
 		KSIndexedDropWoWPct:       20.0,
 		KSMonthlyAICapUSD:         50.0,
@@ -191,7 +193,7 @@ func (s *Service) GetSettings(ctx context.Context) Settings {
 		       high_score_ratio_pct, cluster_balance_until_day, cluster_weekly_min_articles,
 		       ramp_initial_days, ramp_initial_quota, ramp_step2_quota, ramp_max_qa_flag_rate_pct,
 		       ramp_max_pending_review, hard_daily_cap, backpressure_pending_limit,
-		       stale_update_reserved_slots, max_owner_rewrites,
+		       stale_update_reserved_slots, max_owner_rewrites, auto_publish_index,
 		       ks_qa_flag_rate_7d_pct, ks_indexed_drop_wow_pct, ks_monthly_ai_cap_usd,
 		       ks_monthly_serp_cap_usd, ks_source_fetch_fail_pct, ks_error_reports_7d_max,
 		       paused, pause_reason, paused_at, paused_by,
@@ -205,7 +207,7 @@ func (s *Service) GetSettings(ctx context.Context) Settings {
 		&cfg.HighScoreRatioPct, &cfg.ClusterBalanceUntilDay, &cfg.ClusterWeeklyMinArticles,
 		&cfg.RampInitialDays, &cfg.RampInitialQuota, &cfg.RampStep2Quota, &cfg.RampMaxQAFlagRatePct,
 		&cfg.RampMaxPendingReview, &cfg.HardDailyCap, &cfg.BackpressurePendingLimit,
-		&cfg.StaleUpdateReservedSlots, &cfg.MaxOwnerRewrites,
+		&cfg.StaleUpdateReservedSlots, &cfg.MaxOwnerRewrites, &cfg.AutoPublishIndex,
 		&cfg.KSQAFlagRate7dPct, &cfg.KSIndexedDropWoWPct, &cfg.KSMonthlyAICapUSD,
 		&cfg.KSMonthlySERPCapUSD, &cfg.KSSourceFetchFailPct, &cfg.KSErrorReports7dMax,
 		&cfg.Paused, &cfg.PauseReason, &cfg.PausedAt, &cfg.PausedBy,
@@ -317,6 +319,7 @@ func (s *Service) UpdateSettings(ctx context.Context, next Settings, adminID pgt
 			ks_source_fetch_fail_pct = $29, ks_error_reports_7d_max = $30,
 			gsc_manual_action = $31, gsc_manual_action_note = $32,
 			gsc_indexed_curr_week = $33, gsc_indexed_prev_week = $34,
+			auto_publish_index = $35,
 			updated_at = NOW()
 		WHERE id = 1
 	`,
@@ -335,6 +338,7 @@ func (s *Service) UpdateSettings(ctx context.Context, next Settings, adminID pgt
 		next.KSSourceFetchFailPct, next.KSErrorReports7dMax,
 		next.GSCManualAction, strings.TrimSpace(next.GSCManualActionNote),
 		next.GSCIndexedCurrWeek, next.GSCIndexedPrevWeek,
+		next.AutoPublishIndex,
 	)
 	if err != nil {
 		return Settings{}, err

@@ -157,6 +157,16 @@ func (s *Service) RevalidateArticlePath(ctx context.Context, clusterID uuid.UUID
 // after QA completes with zero unresolved blocking flags. Human approval (with
 // the 3-claim verification gate) is still required to switch index_status -> 'index'.
 func (s *Service) AutoPublishNoIndex(ctx context.Context, articleID uuid.UUID, publisherID pgtype.UUID) error {
+	return s.autoPublish(ctx, articleID, publisherID, false)
+}
+
+// AutoPublishIndex publishes an article directly in public INDEX mode right after
+// cross-vendor QA passes with zero unresolved blocking flags (hands-free mode).
+func (s *Service) AutoPublishIndex(ctx context.Context, articleID uuid.UUID, publisherID pgtype.UUID) error {
+	return s.autoPublish(ctx, articleID, publisherID, true)
+}
+
+func (s *Service) autoPublish(ctx context.Context, articleID uuid.UUID, publisherID pgtype.UUID, indexPublic bool) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -190,6 +200,17 @@ func (s *Service) AutoPublishNoIndex(ctx context.Context, articleID uuid.UUID, p
 	if err != nil {
 		return err
 	}
+	changeNote := "Tự động xuất bản chế độ noindex sau khi qua kiểm định QA tự động (chờ biên tập viên duyệt để lập chỉ mục)."
+	indexVal := "noindex"
+	actionName := "auto_publish_noindex"
+	idempPrefix := "autonoindex:"
+	if indexPublic {
+		changeNote = "Tự động xuất bản & lập chỉ mục công khai (INDEX) sau khi vượt qua kiểm định QA chéo hãng với 0 cờ chặn."
+		indexVal = "index"
+		actionName = "auto_publish_index"
+		idempPrefix = "autoindex:"
+	}
+
 	if _, err := qtx.InsertArticleVersion(ctx, sqlc.InsertArticleVersionParams{
 		ArticleID:          art.ID,
 		VersionNumber:      nextVer,
@@ -203,7 +224,7 @@ func (s *Service) AutoPublishNoIndex(ctx context.Context, articleID uuid.UUID, p
 		FaqJson:            art.FaqJson,
 		ReferencesJson:     art.ReferencesJson,
 		AffiliateToolsJson: art.AffiliateToolsJson,
-		ChangeNote:         "Tự động xuất bản chế độ noindex sau khi qua kiểm định QA tự động (chờ biên tập viên duyệt để lập chỉ mục).",
+		ChangeNote:         changeNote,
 		PublishedBy:        publisherID,
 	}); err != nil {
 		return err
@@ -213,14 +234,20 @@ func (s *Service) AutoPublishNoIndex(ctx context.Context, articleID uuid.UUID, p
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE articles SET index_status = 'noindex' WHERE id = $1`, art.ID); err != nil {
-		return err
+	if indexPublic {
+		if _, err := tx.Exec(ctx, `UPDATE articles SET index_status = 'index', approved_at = NOW(), updated_at = NOW() WHERE id = $1`, art.ID); err != nil {
+			return err
+		}
+	} else {
+		if _, err := tx.Exec(ctx, `UPDATE articles SET index_status = $2 WHERE id = $1`, art.ID, indexVal); err != nil {
+			return err
+		}
 	}
 	_, _ = qtx.InsertPublishEvent(ctx, sqlc.InsertPublishEventParams{
 		SiteID:           art.SiteID,
 		ArticleID:        art.ID,
-		IdempotencyKey:   "autonoindex:" + art.ID.String() + ":" + uuid.NewString(),
-		Action:           "auto_publish_noindex",
+		IdempotencyKey:   idempPrefix + art.ID.String() + ":" + uuid.NewString(),
+		Action:           actionName,
 		IsInitialPublish: !art.PublishedAt.Valid,
 	})
 	if err := qtx.RecountClusterPublishedArticles(ctx, art.ClusterID); err != nil {
