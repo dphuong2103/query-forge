@@ -202,13 +202,15 @@ func (s *Service) autoPublish(ctx context.Context, articleID uuid.UUID, publishe
 	}
 	changeNote := "Tự động xuất bản chế độ noindex sau khi qua kiểm định QA tự động (chờ biên tập viên duyệt để lập chỉ mục)."
 	indexVal := "noindex"
-	actionName := "auto_publish_noindex"
 	idempPrefix := "autonoindex:"
 	if indexPublic {
 		changeNote = "Tự động xuất bản & lập chỉ mục công khai (INDEX) sau khi vượt qua kiểm định QA chéo hãng với 0 cờ chặn."
 		indexVal = "index"
-		actionName = "auto_publish_index"
 		idempPrefix = "autoindex:"
+	}
+	actionName := "publish"
+	if art.PublishedAt.Valid {
+		actionName = "update"
 	}
 
 	if _, err := qtx.InsertArticleVersion(ctx, sqlc.InsertArticleVersionParams{
@@ -243,13 +245,15 @@ func (s *Service) autoPublish(ctx context.Context, articleID uuid.UUID, publishe
 			return err
 		}
 	}
-	_, _ = qtx.InsertPublishEvent(ctx, sqlc.InsertPublishEventParams{
+	if _, err := qtx.InsertPublishEvent(ctx, sqlc.InsertPublishEventParams{
 		SiteID:           art.SiteID,
 		ArticleID:        art.ID,
 		IdempotencyKey:   idempPrefix + art.ID.String() + ":" + uuid.NewString(),
 		Action:           actionName,
 		IsInitialPublish: !art.PublishedAt.Valid,
-	})
+	}); err != nil {
+		return err
+	}
 	if err := qtx.RecountClusterPublishedArticles(ctx, art.ClusterID); err != nil {
 		return err
 	}
