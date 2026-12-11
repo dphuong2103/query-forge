@@ -617,14 +617,14 @@ func (s *Service) execDraft(ctx context.Context, cfg Settings, dryRun bool, logf
 				failed++
 				continue
 			}
-			instr := "Cập nhật bài viết theo tài liệu chính thức mới nhất (" + it.SelectionReason + "). Giữ nguyên định dạng, đảm bảo bảng Claims-to-Sources 3 cột có trích dẫn nguyên văn."
+			instr := "Cập nhật bài viết theo tài liệu chính thức mới nhất (" + it.SelectionReason + "). Giữ nguyên định dạng, đảm bảo bảng Claims-to-Sources 3 cột có trích dẫn nguyên văn liên tục từ trang nguồn (KHÔNG ghép câu bằng dấu … và KHÔNG bọc markdown backtick trong trích dẫn)."
 			run, rErr := s.cliSvc.StartArticleRevision(ctx, *it.ArticleID, instr, "", "", nil, pgtype.UUID{})
 			if rErr != nil {
 				failed++
 				logf("  ✖ Không khởi chạy được cập nhật bài «%s»: %v\n", it.Title, rErr)
 				continue
 			}
-			// Wait for revision + run cross-vendor QA
+			// Wait for revision + run cross-vendor QA (with automatic QA-fix retries if configured)
 			if waitErr := s.waitCLIRun(ctx, run.ID); waitErr != nil {
 				failed++
 				logf("  ✖ Cập nhật bài «%s» lỗi: %v\n", it.Title, waitErr)
@@ -635,6 +635,22 @@ func (s *Service) execDraft(ctx context.Context, cfg Settings, dryRun bool, logf
 				failed++
 				logf("  ✖ QA sau cập nhật bài «%s» lỗi: %v\n", it.Title, qErr)
 				continue
+			}
+			loopCfg := s.cliSvc.GetLoopConfig(ctx)
+			for revAttempt := 1; (!qaRes.Passed || qaRes.BlockingFlagsCount > 0) && loopCfg.AutoReviseOnQAFail && revAttempt <= loopCfg.MaxQAAutoRevisions; revAttempt++ {
+				fixInstr := "Sửa triệt để các cờ QA sau để đạt 0 cờ chặn (chỉ giữ trích dẫn nguyên văn liên tục có thật trên trang nguồn, bỏ hoặc sửa mọi luận điểm không có trích dẫn khớp): " + qaRes.RevisionRequest
+				fixRun, fErr := s.cliSvc.StartArticleRevision(ctx, *it.ArticleID, fixInstr, "", "", nil, pgtype.UUID{})
+				if fErr != nil {
+					break
+				}
+				if wErr := s.waitCLIRun(ctx, fixRun.ID); wErr != nil {
+					break
+				}
+				if nextQA, nErr := s.cliSvc.RunUpgradedQAForArticle(ctx, *it.ArticleID, "", "", "", "", pgtype.UUID{}, nil, nil); nErr == nil {
+					qaRes = nextQA
+				} else {
+					break
+				}
 			}
 			_, _ = s.pool.Exec(ctx, `UPDATE articles SET needs_refresh = FALSE, refresh_reason = '' WHERE id = $1`, *it.ArticleID)
 			succeeded++

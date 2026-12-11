@@ -63,9 +63,9 @@ func DefaultLoopConfig() LoopConfig {
 		EnforceCrossVendorQA:     true,
 		AutoPublishNoIndex:       true,
 		ResearchPrompt:           "Ưu tiên tài liệu chính hãng mới nhất (Google Workspace Help, Microsoft Learn, Cloudflare Docs, IETF RFC, Payoneer/Stripe/Etsy Help). Nêu rõ giới hạn kỹ thuật bằng con số cụ thể, khuyến cáo SHOULD NOT / deprecated và trích dẫn nguyên văn từ nguồn gốc.",
-		DraftPrompt:              "Áp dụng skill vietnamizer đã cài (hồ sơ enterprise-technical, card technical-guide): tiếng Việt tự nhiên, trung tính, hướng hành động, không bị động thừa hay dịch sát tiếng Anh; điều kiện trước hành động, mỗi bước một thao tác rõ ràng, có ví dụ cấu hình copy-paste được; giữ nguyên lệnh, nhãn UI, frontmatter và URL. Bắt buộc điền đầy đủ bảng Claims-to-Sources 3 cột kèm trích dẫn nguyên văn từ nguồn gốc.",
+		DraftPrompt:              "Áp dụng skill vietnamizer đã cài (hồ sơ enterprise-technical, card technical-guide): tiếng Việt tự nhiên, trung tính, hướng hành động, không bị động thừa hay dịch sát tiếng Anh; điều kiện trước hành động, mỗi bước một thao tác rõ ràng, có ví dụ cấu hình copy-paste được; giữ nguyên lệnh, nhãn UI, frontmatter và URL. Bắt buộc điền đầy đủ bảng Claims-to-Sources 3 cột kèm trích dẫn nguyên văn liên tục từ trang nguồn (KHÔNG ghép câu bằng dấu … và KHÔNG thêm markdown backtick trong ô trích dẫn).",
 		QAPrompt:                 "Kiểm tra nghiêm tính chính xác kỹ thuật, cú pháp lệnh/DNS, đối chiếu chặt với nguồn chính thức, kiểm tra khuyến cáo SHOULD/SHOULD NOT/deprecated và rà soát lỗi dịch máy/câu gượng theo chuẩn vietnamizer.",
-		RevisionPrompt:           "Áp dụng skill vietnamizer (card technical-guide) và thực hiện chính xác mọi yêu cầu chỉnh sửa của biên tập viên. Giữ nguyên ảnh minh họa (/uploads/...) và cập nhật đầy đủ bảng Claims-to-Sources 3 cột kèm trích dẫn nguyên văn.",
+		RevisionPrompt:           "Áp dụng skill vietnamizer (card technical-guide) và thực hiện chính xác mọi yêu cầu chỉnh sửa của biên tập viên. Giữ nguyên ảnh minh họa (/uploads/...) và cập nhật đầy đủ bảng Claims-to-Sources 3 cột kèm trích dẫn nguyên văn liên tục từ trang nguồn (KHÔNG ghép câu bằng dấu … và KHÔNG thêm markdown backtick trong ô trích dẫn).",
 	}
 }
 

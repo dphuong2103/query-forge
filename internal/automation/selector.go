@@ -428,7 +428,8 @@ func (s *Service) LoadSelectionState(ctx context.Context, siteID uuid.UUID) (
 	rows, err := s.pool.Query(ctx, `
 		SELECT t.id, t.cluster_id, c.slug, c.name, t.canonical_query_vi, t.original_question,
 		       COALESCE(sa.total_score, 0)::int, t.status, COALESCE(sa.gates_passed, false),
-		       t.pinned, t.skipped, t.blocked, t.update_target_article_id, COALESCE(sa.serp_snapshot_json, '[]'::jsonb)
+		       t.pinned, t.skipped, t.blocked, t.update_target_article_id,
+		       CASE WHEN COALESCE(sa.breakdown_json::text, '') ILIKE '%demo_mock%' THEN '[]'::jsonb ELSE COALESCE(sa.serp_snapshot_json, '[]'::jsonb) END
 		FROM topics t
 		JOIN clusters c ON c.id = t.cluster_id
 		LEFT JOIN seo_analyses sa ON sa.topic_id = t.id
@@ -461,7 +462,8 @@ func (s *Service) LoadSelectionState(ctx context.Context, siteID uuid.UUID) (
 
 	existing := []ExistingArticleRef{}
 	arows, err := s.pool.Query(ctx, `
-		SELECT a.id, a.topic_id, a.cluster_id, a.title, a.slug, COALESCE(t.canonical_query_vi, ''), COALESCE(sa.serp_snapshot_json, '[]'::jsonb)
+		SELECT a.id, a.topic_id, a.cluster_id, a.title, a.slug, COALESCE(t.canonical_query_vi, ''),
+		       CASE WHEN COALESCE(sa.breakdown_json::text, '') ILIKE '%demo_mock%' THEN '[]'::jsonb ELSE COALESCE(sa.serp_snapshot_json, '[]'::jsonb) END
 		FROM articles a
 		LEFT JOIN topics t ON t.id = a.topic_id
 		LEFT JOIN seo_analyses sa ON sa.topic_id = a.topic_id

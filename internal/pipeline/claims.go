@@ -178,10 +178,37 @@ func MatchQuoteInSource(sourceText, quote string) (bool, string) {
 	// 3. Punctuation-tolerant normalized match (for HTML inline tags/colons/line-breaks)
 	// Require >= 4 words or >= 20 chars so trivial fragments cannot false-match.
 	alnumQ := normalizeAlphaNumOnly(q)
+	alnumSrc := normalizeAlphaNumOnly(sourceText)
 	if len(alnumQ) >= 20 || len(strings.Fields(alnumQ)) >= 4 {
-		alnumSrc := normalizeAlphaNumOnly(sourceText)
 		if strings.Contains(alnumSrc, alnumQ) {
 			return true, "normalized"
+		}
+	}
+	// 4. Multi-segment ellipsis quote (e.g. "sentence A ... sentence B" or "sentence A … sentence B"):
+	// Verify that EVERY substantive segment (>= 15 alnum chars or >= 4 words) exists verbatim in sourceText.
+	ellipsisSplit := regexp.MustCompile(`\s*(?:\[\.\.\.\]|\.{3}|…)\s*`)
+	if ellipsisSplit.MatchString(q) {
+		rawParts := ellipsisSplit.Split(q, -1)
+		validParts := 0
+		allMatched := true
+		for _, p := range rawParts {
+			pClean := strings.TrimSpace(strings.Trim(p, `"'“”‘’`))
+			if pClean == "" {
+				continue
+			}
+			alnumP := normalizeAlphaNumOnly(pClean)
+			if len(alnumP) < 15 && len(strings.Fields(alnumP)) < 4 {
+				// Ignore tiny connectors if there are other substantive parts
+				continue
+			}
+			validParts++
+			if !strings.Contains(alnumSrc, alnumP) {
+				allMatched = false
+				break
+			}
+		}
+		if validParts >= 2 && allMatched {
+			return true, "normalized_segments"
 		}
 	}
 	return false, "not_found"
