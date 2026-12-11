@@ -235,7 +235,7 @@ func (s *Service) autoPublish(ctx context.Context, articleID uuid.UUID, publishe
 		return err
 	}
 	if indexPublic {
-		if _, err := tx.Exec(ctx, `UPDATE articles SET index_status = 'index', approved_at = NOW(), updated_at = NOW() WHERE id = $1`, art.ID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE articles SET index_status = 'index', updated_at = NOW() WHERE id = $1`, art.ID); err != nil {
 			return err
 		}
 	} else {
