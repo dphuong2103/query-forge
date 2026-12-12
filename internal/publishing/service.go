@@ -178,8 +178,8 @@ func (s *Service) autoPublish(ctx context.Context, articleID uuid.UUID, publishe
 	if err != nil {
 		return err
 	}
-	var flagsRaw []byte
-	if err := tx.QueryRow(ctx, `SELECT qa_flags_json FROM articles WHERE id = $1`, articleID).Scan(&flagsRaw); err == nil {
+	var flagsRaw, claimMapRaw []byte
+	if err := tx.QueryRow(ctx, `SELECT qa_flags_json, claim_map_json FROM articles WHERE id = $1`, articleID).Scan(&flagsRaw, &claimMapRaw); err == nil {
 		if pipeline.CountUnresolvedBlockingFlags(flagsRaw) > 0 {
 			return ErrUnresolvedQAFlags
 		}
@@ -190,6 +190,11 @@ func (s *Service) autoPublish(ctx context.Context, articleID uuid.UUID, publishe
 		var refs []ai.ReferenceItem
 		_ = json.Unmarshal(rep.SourcesJson, &sources)
 		_ = json.Unmarshal(art.ReferencesJson, &refs)
+		for _, vc := range pipeline.ParseClaimMap(claimMapRaw) {
+			if vc.Verified && strings.TrimSpace(vc.SourceURL) != "" {
+				sources = append(sources, ai.ResearchSource{URL: vc.SourceURL})
+			}
+		}
 		qa := pipeline.RunDeterministicQA(art.DirectAnswer, art.ScopeLimitations, art.BodyMarkdown, refs, sources)
 		if !qa.Passed {
 			return errors.New("deterministic QA failed: " + qa.RevisionRequest)

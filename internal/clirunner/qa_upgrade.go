@@ -681,7 +681,14 @@ func (s *Service) RunUpgradedQAForArticle(
 	writeLog(fmt.Sprintf("✓ Kiểm tra khuyến nghị xong: phát hiện %d cờ khuyến nghị (SHOULD/SHOULD NOT/deprecated).\n", len(recFlags)))
 
 	// Combine all flags + deterministic baseline checks.
-	detQA := pipeline.RunDeterministicQA(directAnswer, scopeLim, bodyMD, refs, researchSources)
+	// Include any source URLs verified via HTTP 200 + verbatim quote matching (e.g. added during revision web search).
+	effectiveSources := append([]ai.ResearchSource(nil), researchSources...)
+	for _, vc := range verifiedClaims {
+		if vc.Verified && strings.TrimSpace(vc.SourceURL) != "" {
+			effectiveSources = append(effectiveSources, ai.ResearchSource{URL: vc.SourceURL})
+		}
+	}
+	detQA := pipeline.RunDeterministicQA(directAnswer, scopeLim, bodyMD, refs, effectiveSources)
 	allFlags := make([]pipeline.QAFlag, 0, len(claimFlags)+len(recFlags))
 	allFlags = append(allFlags, claimFlags...)
 	allFlags = append(allFlags, recFlags...)

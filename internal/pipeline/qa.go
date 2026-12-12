@@ -126,5 +126,9 @@ func RunDeterministicQA(
 }
 
 func normalizeRefURL(u string) string {
-	return strings.TrimRight(strings.ToLower(strings.TrimSpace(u)), "/")
+	s := strings.ToLower(strings.TrimSpace(u))
+	if idx := strings.IndexByte(s, '#'); idx >= 0 {
+		s = s[:idx]
+	}
+	return strings.TrimRight(s, "/")
 }
