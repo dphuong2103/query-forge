@@ -184,20 +184,20 @@ func MatchQuoteInSource(sourceText, quote string) (bool, string) {
 			return true, "normalized"
 		}
 	}
-	// 4. Multi-segment ellipsis quote (e.g. "sentence A ... sentence B" or "sentence A … sentence B"):
-	// Verify that EVERY substantive segment (>= 15 alnum chars or >= 4 words) exists verbatim in sourceText.
-	ellipsisSplit := regexp.MustCompile(`\s*(?:\[\.\.\.\]|\.{3}|…)\s*`)
-	if ellipsisSplit.MatchString(q) {
-		rawParts := ellipsisSplit.Split(q, -1)
+	// 4. Multi-segment quote separated by ellipsis or Markdown table line-breaks (<br>, <br/>, ..., …, [...]):
+	// Verify that EVERY substantive segment (>= 12 alnum chars or >= 3 words) exists verbatim in sourceText.
+	segmentSplit := regexp.MustCompile(`(?i)\s*(?:<br\s*/?>|\[\.\.\.\]|\.{3}|…)\s*`)
+	if segmentSplit.MatchString(q) {
+		rawParts := segmentSplit.Split(q, -1)
 		validParts := 0
 		allMatched := true
 		for _, p := range rawParts {
-			pClean := strings.TrimSpace(strings.Trim(p, `"'“”‘’`))
+			pClean := strings.TrimSpace(strings.Trim(p, `"'“”‘’`+"`"))
 			if pClean == "" {
 				continue
 			}
 			alnumP := normalizeAlphaNumOnly(pClean)
-			if len(alnumP) < 15 && len(strings.Fields(alnumP)) < 4 {
+			if len(alnumP) < 12 && len(strings.Fields(alnumP)) < 3 {
 				// Ignore tiny connectors if there are other substantive parts
 				continue
 			}
@@ -207,7 +207,7 @@ func MatchQuoteInSource(sourceText, quote string) (bool, string) {
 				break
 			}
 		}
-		if validParts >= 2 && allMatched {
+		if validParts >= 1 && allMatched {
 			return true, "normalized_segments"
 		}
 	}
