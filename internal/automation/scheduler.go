@@ -86,14 +86,18 @@ func (s *Service) RunSchedulerTick(ctx context.Context, now time.Time) error {
 
 	dateVN, due := DueStagesAt(cfg, now)
 	for _, stage := range due {
-		if s.HasCompletedStageToday(ctx, dateVN, stage) || s.HasRunningStageToday(ctx, dateVN, stage) {
+		if s.HasCompletedStageToday(ctx, dateVN, stage) {
 			continue
 		}
-		// Run one due stage per tick in strict sequential order so collect completes before normalize, etc.
+		if s.HasRunningStageToday(ctx, dateVN, stage) {
+			// Wait for the currently running stage to finish before starting the next stage.
+			return nil
+		}
+		// Dispatch one due stage asynchronously so River's 1-minute job timeout never cancels long CLI/QA runs.
 		if s.logger != nil {
 			s.logger.Info("automation_stage_dispatch", "date_vn", dateVN, "stage", stage)
 		}
-		_, err := s.RunStageSync(ctx, stage, false)
+		_, err := s.StartStageAsync(ctx, stage, false)
 		return err
 	}
 	return nil

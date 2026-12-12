@@ -112,7 +112,11 @@ func (s *Service) StartStageAsync(ctx context.Context, stage string, dryRun bool
 	run.Attempts = int(attempts)
 	_ = json.Unmarshal(sumRaw, &run.Summary)
 
-	runCtx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	timeout := 20 * time.Minute
+	if stage == "draft" {
+		timeout = 90 * time.Minute
+	}
+	runCtx, cancel := context.WithTimeout(context.Background(), timeout)
 	s.mu.Lock()
 	s.activeRuns[runID] = cancel
 	s.mu.Unlock()
